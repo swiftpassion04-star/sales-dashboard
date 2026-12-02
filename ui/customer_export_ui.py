@@ -43,6 +43,7 @@ CRM_EXPORT_HEADERS = [
     "โน้ตติดตาม",
 ]
 CRM_LATEST_OWNER_HEADER = "ผู้ดูแลล่าสุด"
+UNASSIGNED_OWNER_LABEL = "ไม่มีผู้ดูแล"
 
 # พ.ศ. = ค.ศ. + 543. Written as text in วว/ดด/ปปปป, which is how the office
 # reads a date -- Excel then sorts this column as text, not by date.
@@ -176,6 +177,19 @@ def build_customer_export_xlsx(rows: list[dict], *, include_latest_owner: bool =
     return buffer.getvalue()
 
 
+def assigned_owner_name(value) -> str:
+    name = clean(value)
+    return "" if name == UNASSIGNED_OWNER_LABEL else name
+
+
+def customer_export_owner(row: dict, raw: dict) -> str:
+    # An explicitly empty owner is a release, not a missing import column.
+    for field in ("owner", "latest_owner"):
+        if field in row:
+            return assigned_owner_name(row[field])
+    return assigned_owner_name(clean(raw.get("พนักงานดูแล")) or raw.get("ผู้ดูแล"))
+
+
 def customer_export_row(row: dict, *, include_latest_owner: bool = False) -> dict:
     raw = row.get("raw_data") or {}
     if not isinstance(raw, dict):
@@ -217,7 +231,7 @@ def customer_export_row(row: dict, *, include_latest_owner: bool = False) -> dic
         "รหัสไปรษณีย์": pick("postal_code", "รหัสไปรษณีย์", "postcode"),
         "พนักงานเปิดบิล": pick("billing_staff", "พนักงานเปิดบิล", "ผู้ขาย"),
         "พนักงานอัพเซลล์": pick("upsell_staff", "พนักงานอัพเซลล์", "พนักงาน UPSELL"),
-        "พนักงานดูแล": pick("owner", "พนักงานดูแล", "ผู้ดูแล"),
+        "พนักงานดูแล": customer_export_owner(row, raw),
         # The team that owns this order row: its staff_code resolved through
         # crm_user_roles, else whoever uploaded it -- the same rule behind the
         # customer directory's team column.
@@ -233,7 +247,7 @@ def customer_export_row(row: dict, *, include_latest_owner: bool = False) -> dic
         "โน้ตติดตาม": clean(row.get("followup_note")),
     }
     if include_latest_owner:
-        export_row[CRM_LATEST_OWNER_HEADER] = pick("latest_owner", "พนักงานดูแล", "ผู้ดูแล")
+        export_row[CRM_LATEST_OWNER_HEADER] = assigned_owner_name(row.get("latest_owner", export_row["พนักงานดูแล"]))
     return export_row
 
 

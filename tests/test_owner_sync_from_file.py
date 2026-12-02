@@ -211,27 +211,29 @@ def test_the_move_summary_counts_orders_per_pair():
 # --- the write path ------------------------------------------------------------------
 
 APPLY_SOURCE = " ".join(inspect.getsource(neon.apply_owner_sync_updates).split())
-READ_SOURCE = " ".join(inspect.getsource(neon.fetch_crm_side_rows_by_phones).split())
+REPOSITORY = " ".join(
+    (Path(neon.__file__).parent / "crm_data" / "owner_sync.py").read_text(encoding="utf-8").lower().split()
+)
 
 
 def test_the_write_only_ever_updates_existing_valid_rows():
-    assert "update public.crm_data_imports" in APPLY_SOURCE
-    assert "where id::text = any(%s) and import_status = 'valid'" in APPLY_SOURCE
+    assert "update public.crm_data_imports" in REPOSITORY
+    assert "import_status = 'valid'" in REPOSITORY
     for forbidden in ("insert into public.crm_data_imports", "delete from public.crm_data_imports"):
-        assert forbidden not in APPLY_SOURCE
+        assert forbidden not in REPOSITORY
 
 
 def test_the_write_is_editor_only_transactional_and_audited():
     assert "_assert_editor_customer_record_action(user)" in APPLY_SOURCE
     assert "conn.rollback()" in APPLY_SOURCE and "conn.commit()" in APPLY_SOURCE
-    assert 'action_type="OWNER_SYNC_FROM_FILE"' in APPLY_SOURCE
-    assert APPLY_SOURCE.index("_assert_editor_customer_record_action") < APPLY_SOURCE.index("update public.crm_data_imports")
+    assert "owner_sync_from_file" in REPOSITORY
+    assert APPLY_SOURCE.index("_assert_editor_customer_record_action") < APPLY_SOURCE.index("result = apply_owner_sync(")
 
 
 def test_the_read_side_is_crm_only():
-    assert "{_ORDER_TEAM_SIDE_SQL} = %s" in READ_SOURCE
-    assert "OWNERSHIP_SIDE_CRM" in READ_SOURCE
-    assert "import_status = 'valid'" in READ_SOURCE
+    assert "{neon._order_team_side_sql} = %s" in REPOSITORY
+    assert "ownership_side_crm" in REPOSITORY
+    assert "import_status = 'valid'" in REPOSITORY
 
 
 def test_applying_an_empty_plan_writes_nothing():

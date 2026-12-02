@@ -18,8 +18,8 @@ from neon_utils import (
     upsert_manual_order_items,
     validate_phone_pair,
 )
-from permissions import can_manage_all, can_view_followup, can_view_followup_owner_filter
-from ui.manual_order_ui import parse_price_input, parse_required_price_input
+from permissions import can_add_manual_order, can_manage_all, can_view_followup, can_view_followup_owner_filter
+from ui.manual_order_ui import display_staff_name, normalize_staff_code, parse_price_input, parse_required_price_input
 from ui.pagination import get_pagination_state, render_pagination
 from ui.perf import perf_trace
 from ui.glass_theme import inject_liquid_glass
@@ -665,7 +665,8 @@ def render_followup_table(rows: list[dict], user: dict) -> None:
                 st.session_state.followup_modal_type = "followup"
                 st.session_state.followup_modal_row = dict(row)
                 st.rerun()
-        if cols[1].button("เพิ่มคำสั่งซื้อ", key=f"order_popup_{key}", use_container_width=True):
+        if cols[1].button("เพิ่มคำสั่งซื้อ", key=f"order_popup_{key}", use_container_width=True,
+                          disabled=not can_add_manual_order(user)):
             with perf_trace("followup.open_popup", action="order", role=user.get("role")):
                 st.session_state.followup_modal_type = "order"
                 st.session_state.followup_modal_row = dict(row)
@@ -726,6 +727,9 @@ def _render_followup_dialog(row: dict, user: dict) -> None:
 
 @st.dialog("เพิ่มคำสั่งซื้อ", width="large")
 def render_order_dialog(row: dict, user: dict) -> None:
+    if not can_add_manual_order(user):
+        st.error("บัญชีนี้ไม่มีสิทธิ์เพิ่มคำสั่งซื้อ")
+        return
     with perf_trace("followup.dialog_render", action="order", role=user.get("role")):
         _render_order_dialog(row, user)
 
@@ -733,10 +737,20 @@ def render_order_dialog(row: dict, user: dict) -> None:
 def _render_order_dialog(row: dict, user: dict) -> None:
     key = row_key(row)
     prefix = f"followup_order_{key}"
-    owner = clean(row.get("owner"))
-    staff_code = clean(row.get("staff_code"))
-    if not owner:
-        st.error("รายการนี้ยังไม่มีผู้ดูแล จึงยังเพิ่มคำสั่งซื้อจาก popup นี้ไม่ได้")
+    actor_email = neon.clean(user.get("email"))
+    if not actor_email:
+        st.error("ไม่พบข้อมูลบัญชีผู้ใช้ กรุณาเข้าสู่ระบบอีกครั้ง")
+        return
+
+    # Only a manager may enter an order on behalf of the row's owner.
+    owner = neon.clean(row.get("owner")) if can_manage_all(user) else ""
+    if owner:
+        staff_code = neon.clean(row.get("staff_code"))
+    else:
+        owner = display_staff_name(user)
+        staff_code = normalize_staff_code(user.get("staff_code"))
+    if not owner or not staff_code:
+        st.error("ไม่พบชื่อหรือรหัสพนักงานของผู้ดูแล กรุณาตรวจสอบข้อมูลพนักงานก่อนบันทึก")
         return
     prepare_popup_order_state(prefix, row)
 
@@ -787,7 +801,7 @@ def _render_order_dialog(row: dict, user: dict) -> None:
     url = st.text_input("URL", key=f"{prefix}_url")
     address = st.text_area("ที่อยู่", key=f"{prefix}_address", height=90)
     sale_type = st.selectbox("ประเภทการขาย", ["NEW_ORDER", "UPSELL", "FOLLOW", "⭐NEW_ORDER", "⭐UPSELL"], key=f"{prefix}_sale_type")
-    st.text_input("ผู้ดูแล", value=owner, disabled=True, key=f"{prefix}_owner_locked")
+    st.text_input("ผู้ดูแล", value=owner, disabled=True)
     st.caption(f"วันที่บันทึกคำสั่งซื้อ: {datetime.now(BANGKOK_TZ).date().isoformat()}")
 
     product_heading, product_action = st.columns([3.0, 1.0], vertical_alignment="center")
@@ -839,7 +853,11 @@ def _render_order_dialog(row: dict, user: dict) -> None:
         return
 
     if not can_manage_all(user):
-        owner_conflict = find_popup_order_owner_conflict(phone1, phone2, user, owner, staff_code)
+        try:
+            owner_conflict = find_popup_order_owner_conflict(phone1, phone2, user, owner, staff_code)
+        except Exception:
+            st.error("ตรวจสอบผู้ดูแลไม่สำเร็จ กรุณาลองอีกครั้งก่อนบันทึกคำสั่งซื้อ")
+            return
         if owner_conflict:
             conflict_owner = clean(owner_conflict.get("owner")) or clean(owner_conflict.get("staff_code")) or "-"
             st.error(f"มีผู้ดูแลแล้ว: {conflict_owner}")
@@ -866,8 +884,8 @@ def _render_order_dialog(row: dict, user: dict) -> None:
                     "owner": owner,
                     "staff_code": staff_code,
                     "force_owner_update": False,
-                    "uploaded_by": clean(user.get("email")),
-                    "updated_by": clean(user.get("email")),
+                    "uploaded_by": actor_email,
+                    "updated_by": actor_email,
                 },
                 items,
             )
@@ -879,6 +897,7 @@ def _render_order_dialog(row: dict, user: dict) -> None:
     if duplicate_lock_warning:
         st.warning(duplicate_lock_warning)
 
+    row = {**row, "owner": owner, "staff_code": staff_code}
     followup_row = popup_followup_row_for_saved_order(row, result, st.session_state.get(f"{prefix}_items") or [])
     followup_payload, followup_update_errors = build_popup_followup_payload(followup_row, user, prefix)
     if followup_update_errors:
@@ -914,10 +933,7 @@ def _render_order_dialog(row: dict, user: dict) -> None:
 
 
 def find_popup_order_owner_conflict(phone1: str, phone2: str, user: dict, owner: str, staff_code: str) -> dict:
-    try:
-        team_code = neon.fetch_current_user_team_code(clean((user or {}).get("email")))
-    except Exception:
-        return {}
+    team_code = neon.fetch_current_user_team_code(clean(user.get("email")))
 
     if not neon.should_enforce_duplicate_phone_lock(team_code):
         return {}

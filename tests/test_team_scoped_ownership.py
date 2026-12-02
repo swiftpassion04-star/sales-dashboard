@@ -200,7 +200,7 @@ DIRECTORY_SOURCE = " ".join(inspect.getsource(neon.fetch_customer_page).split())
 def test_adding_an_order_only_moves_ownership_on_the_actors_own_side():
     # The bulk owner rewrite must be restricted to rows on the actor's side,
     # otherwise an Upsell order renames the CRM owner on shared phones.
-    assert "actor_side = ownership_side_for_team(lock_result.get(\"team_code\"))" in SAVE_SOURCE
+    assert 'actor_side = ownership_side_for_team(actor["team_code"])' in SAVE_SOURCE
     update = SAVE_SOURCE.split("update public.crm_data_imports", 1)[1]
     assert "where id in ( select d.id" in update
     assert '{_order_team_joins("d")}' in update

@@ -1,9 +1,10 @@
 import json
 import os
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from uuid import UUID
+from zlib import crc32
 
 import pandas as pd
 import streamlit as st
@@ -1019,7 +1020,19 @@ def _active_owner_sql(column: str) -> str:
     return f"case when {_OWNER_IS_INACTIVE_SQL} then '' else {column} end"
 
 
-_ORDER_TEAM_CODE_SQL = "coalesce(staff_team.team_code, uploaded_team.team_code)"
+# A released CRM row cannot derive its side from the employee: it no longer
+# has one. A later explicit reassignment to another code invalidates the pin.
+_SYNC_CRM_SIDE_SQL = """(
+    d.raw_data->'_crm_owner_sync'->>'side' = 'CRM'
+    and coalesce(d.staff_code, '') = d.raw_data->'_crm_owner_sync'->>'staff_code'
+)"""
+_CRM_OWNER_RELEASED_SQL = f"""coalesce(({_SYNC_CRM_SIDE_SQL}
+    and nullif(btrim(coalesce(d.owner, '')), '') is null
+    and nullif(btrim(coalesce(d.staff_code, '')), '') is null), false)"""
+_ORDER_TEAM_CODE_SQL = (
+    f"case when {_SYNC_CRM_SIDE_SQL} then '{CRM_TEAM_CODE}' "
+    "else coalesce(staff_team.team_code, uploaded_team.team_code) end"
+)
 _ORDER_TEAM_SIDE_SQL = (
     f"case when upper(btrim(coalesce({_ORDER_TEAM_CODE_SQL}, ''))) = '{CRM_TEAM_CODE}'"
     f" then '{OWNERSHIP_SIDE_CRM}' else '{OWNERSHIP_SIDE_OPEN}' end"
@@ -1059,14 +1072,16 @@ def _normalize_owner_name(value: object) -> str:
 
 
 def _normalize_owner_compare(value: str | None) -> str:
-    return _normalize_owner_name(value)
+    code = _normalize_owner_name(value)
+    # Older account mappings carry the parentheses that the manual form removes.
+    return code[1:-1].strip() if len(code) > 2 and code.startswith("(") and code.endswith(")") else code
 
 
 def _is_same_order_owner(row: dict, owner: str | None, staff_code: str | None) -> bool:
     current_staff_code = _normalize_owner_compare(staff_code)
     existing_staff_code = _normalize_owner_compare(row.get("staff_code"))
-    if current_staff_code and existing_staff_code and current_staff_code == existing_staff_code:
-        return True
+    if current_staff_code and existing_staff_code:
+        return current_staff_code == existing_staff_code
 
     current_owner = _normalize_owner_name(owner)
     existing_owner = _normalize_owner_name(row.get("owner"))
@@ -1076,17 +1091,36 @@ def _is_same_order_owner(row: dict, owner: str | None, staff_code: str | None) -
     return False
 
 
+def _legacy_owner_matches_employee(cur, name: str, code: str | None) -> bool:
+    if not clean(code):
+        return False
+    normalized = _normalized_text_sql("staff_name")
+    cur.execute(
+        f"""
+        select staff_code from public.crm_user_roles
+        where is_active and lower({normalized}) = lower(%s)
+        union select staff_code from public.crm_staff_options
+        where is_active and lower({normalized}) = lower(%s)
+        """,
+        [collapse_whitespace(name)] * 2,
+    )
+    return {_normalize_owner_compare(r["staff_code"]) for r in cur.fetchall()} == {_normalize_owner_compare(code)}
+
+
 def find_duplicate_valid_order_by_phones(
     phone1: str | None,
     phone2: str | None,
     owner: str | None = None,
     staff_code: str | None = None,
+    *,
+    connection=None,
 ) -> dict | None:
     phones = _valid_duplicate_lock_phones(phone1, phone2)
     if not phones:
         return None
-    ensure_crm_data_imports_schema()
-    with neon_connection() as conn:
+    if connection is None:
+        ensure_crm_data_imports_schema()
+    with (neon_connection() if connection is None else nullcontext(connection)) as conn:
         with conn.cursor() as cur:
             cur.execute(
                 f"""
@@ -1097,6 +1131,7 @@ def find_duplicate_valid_order_by_phones(
                   d.owner,
                   d.staff_code,
                   d.uploaded_by,
+                  not ({_OWNER_IS_INACTIVE_SQL}) as owner_active,
                   {_ORDER_TEAM_CODE_SQL} as current_team_code,
                   case
                     when d.phone1 in (select phone from linked_phones) then d.phone1
@@ -1111,13 +1146,6 @@ def find_duplicate_valid_order_by_phones(
                     d.phone1 in (select phone from linked_phones)
                     or d.phone2 in (select phone from linked_phones)
                   )
-                  and (
-                    nullif(trim(coalesce(d.owner, '')), '') is not null
-                    or nullif(trim(coalesce(d.staff_code, '')), '') is not null
-                  )
-                  -- A deactivated user does not hold the customer: the next
-                  -- CRM member to add an order takes over.
-                  and not ({_OWNER_IS_INACTIVE_SQL})
                   and {_ORDER_TEAM_SIDE_SQL} = %s
                 order by {_current_customer_row_order("d")}
                 limit 1
@@ -1132,11 +1160,61 @@ def find_duplicate_valid_order_by_phones(
             if not row:
                 return None
             current_row = dict(row)
-            if (owner or staff_code) and _is_same_order_owner(current_row, owner, staff_code):
+            # Decide *after* picking the current row. Skipping an empty or
+            # inactive owner in SQL would revive an older assignment.
+            if not current_row.get("owner_active", True) or not clean(current_row.get("owner")):
                 return None
+            if (owner or staff_code) and _is_same_order_owner(current_row, owner, staff_code):
+                if clean(current_row.get("staff_code")) or _legacy_owner_matches_employee(cur, current_row["owner"], staff_code):
+                    return None
             if not should_enforce_duplicate_phone_lock(current_row.get("current_team_code")):
                 return None
             return current_row
+
+
+def _lock_owner_phones(cur, phones: list[str]) -> list[str]:
+    """Serialize competing claims, including new numbers which have no row to lock."""
+    seeds = sorted({normalize_phone(p) for p in phones if normalize_phone(p)})
+    if not seeds:
+        raise ValueError("ไม่พบเบอร์โทรสำหรับตรวจผู้ดูแล")
+
+    def linked():
+        cur.execute(f"{_LINKED_PHONES_SQL} select phone from linked_phones", [seeds])
+        return sorted({row["phone"] for row in cur.fetchall()})
+
+    def stripes(numbers):
+        # Bound advisory locks even for an entire customer export.
+        return {crc32(n.encode("utf-8")) % 256 for n in numbers}
+
+    keys = stripes(linked())
+    cur.execute(
+        "select pg_advisory_xact_lock(1129467215, k) "
+        "from unnest(%s::int[]) as locks(k) order by k",
+        [sorted(keys)],
+    )
+    current = linked()
+    if not stripes(current).issubset(keys):
+        raise ValueError("เบอร์ที่เชื่อมกับลูกค้าเปลี่ยนไป กรุณาตรวจสอบใหม่")
+    return current
+
+
+def _order_actor(cur, email: str) -> dict:
+    # Resolve the employee saving the order, not the owner on an old popup row.
+    cur.execute(
+        """
+        select r.staff_code, r.staff_name as owner, r.role,
+               (select a.team_code from public.crm_user_team_assignments a
+                where a.user_email = lower(btrim(r.email)) and a.effective_to is null
+                order by a.effective_from desc limit 1) as team_code
+        from public.crm_user_roles r
+        where lower(btrim(r.email)) = lower(btrim(%s)) and r.is_active = true
+        """,
+        [email],
+    )
+    row = cur.fetchone()
+    if not row:
+        raise ValueError("ตรวจสอบพนักงานผู้บันทึกไม่ได้ กรุณาโหลดหน้าใหม่")
+    return row
 
 
 def check_crm_team_duplicate_phone_lock(
@@ -1244,7 +1322,6 @@ def upsert_manual_order_items(payload: dict, items: list[dict]) -> dict:
     if not lock_result.get("allowed", True):
         raise ValueError(format_duplicate_phone_lock_error(lock_result.get("duplicate")))
     duplicate_lock_warning = clean(lock_result.get("warning"))
-    actor_side = ownership_side_for_team(lock_result.get("team_code"))
 
     has_quantity = neon_column_exists("crm_data_imports", "quantity")
     has_amount = neon_column_exists("crm_data_imports", "amount")
@@ -1269,28 +1346,70 @@ def upsert_manual_order_items(payload: dict, items: list[dict]) -> dict:
     with neon_connection() as conn:
         try:
             with conn.cursor() as cur:
-                if force_owner_update and phones and owner:
-                    # Adding an order moves ownership only on the actor's own
-                    # side. An Upsell (or no-team) order must never rewrite the
-                    # CRM owner, and vice versa; crossing sides stays a
-                    # deliberate assignment on the customer page.
+                from permissions import can_add_manual_order, can_manage_all
+
+                actor = _order_actor(cur, uploaded_by or updated_by)
+                if not can_add_manual_order(actor):
+                    raise ValueError("บัญชีนี้ไม่มีสิทธิ์เพิ่มคำสั่งซื้อ")
+                actor_side = ownership_side_for_team(actor["team_code"])
+                linked_phones = _lock_owner_phones(cur, phones)
+                # Coordinate with existing editor actions that take row locks
+                # but do not participate in the advisory-lock protocol.
+                cur.execute(
+                    f"""select d.order_id, {_ORDER_TEAM_SIDE_SQL} as side,
+                            nullif(btrim({_active_owner_sql("d.owner")}), '') is null as available
+                        from public.crm_data_imports d {_order_team_joins("d")}
+                        {_owner_activity_joins("d")}
+                        where d.import_status = 'valid'
+                          and (d.phone1 = any(%s) or d.phone2 = any(%s))
+                        order by d.id for update of d""",
+                    [linked_phones, linked_phones],
+                )
+                locked_rows = cur.fetchall()
+                if any(clean(r["order_id"]) == order_id and r["side"] != actor_side for r in locked_rows):
+                    raise ValueError("เลขคำสั่งซื้อนี้อยู่กับลูกค้าฝั่งอีกทีม กรุณาใช้เลขคำสั่งซื้อใหม่")
+                if not can_manage_all(actor) and (
+                    not clean(actor.get("staff_code"))
+                    or _normalize_owner_compare(actor["staff_code"]) != _normalize_owner_compare(staff_code)
+                ):
+                    raise ValueError("พนักงานบันทึกคำสั่งซื้อได้เฉพาะในชื่อของตนเอง")
+                if actor_side == OWNERSHIP_SIDE_CRM:
+                    target_name = owner if can_manage_all(actor) else clean(actor.get("owner")) or owner
+                    # The submitted phones can still belong to *two* different
+                    # customers before this order links them. Neither may be stolen.
+                    for phone in dict.fromkeys(phones):
+                        conflict = find_duplicate_valid_order_by_phones(
+                            phone, "", target_name, staff_code, connection=conn,
+                        )
+                        if conflict:
+                            raise ValueError(format_duplicate_phone_lock_error(conflict))
+
+                force = force_owner_update and can_manage_all(actor)
+                crm = actor_side == OWNERSHIP_SIDE_CRM
+                if locked_rows and (force or (crm and any(r["available"] and r["side"] == actor_side for r in locked_rows))):
+                    # Keep an editor's direct-phone assignment; additionally bind
+                    # free CRM rows across all aliases, even for a backdated order.
                     cur.execute(
                         f"""
-                        update public.crm_data_imports
-                        set owner = %s,
-                            staff_code = %s,
-                            updated_by = %s,
-                            updated_at = %s
+                        update public.crm_data_imports set owner = %s, staff_code = %s,
+                            updated_by = %s, updated_at = %s,
+                            raw_data = case when %s then
+                                jsonb_set(coalesce(raw_data, '{{}}'::jsonb), '{{_crm_owner_sync}}',
+                                    jsonb_build_object('side', 'CRM', 'staff_code', %s::text))
+                                else raw_data end
                         where id in (
-                          select d.id
-                          from public.crm_data_imports d
+                          select d.id from public.crm_data_imports d
                           {_order_team_joins("d")}
+                          {_owner_activity_joins("d")}
                           where d.import_status = 'valid'
                             and (d.phone1 = any(%s) or d.phone2 = any(%s))
+                            and ((%s and (d.phone1 = any(%s) or d.phone2 = any(%s)))
+                                 or (%s and nullif(btrim({_active_owner_sql("d.owner")}), '') is null))
                             and {_ORDER_TEAM_SIDE_SQL} = %s
                         )
                         """,
-                        [owner, staff_code, updated_by, now, phones, phones, actor_side],
+                        [owner, staff_code, updated_by, now, crm, staff_code, linked_phones, linked_phones,
+                         force, phones, phones, crm, actor_side],
                     )
 
                 crm_order_id = None
@@ -1793,7 +1912,24 @@ def fetch_customer_page(
     enforce_user_scope: bool = True,
 ) -> tuple[list[dict], int]:
     ensure_crm_data_imports_schema()
-    where, params = build_customer_where(filters, user, enforce_user_scope=enforce_user_scope)
+    # Ownership is a property of the current customer on a side, not a
+    # license to resurrect an older order which happened to have this owner.
+    staff = clean(filters.get("staff"))
+    owner_clause, owner_args = _customer_owner_filter("ranked.active_owner", staff)
+    search = clean(filters.get("keyword"))
+    row_filters = {**filters, "staff": ""}
+    match_column = ""
+    if owner_clause and search:
+        # Match a historic SKU/backup phone, but test ownership on the current
+        # row of that side. The count and the displayed page must agree.
+        row_filters["keyword"] = ""
+        predicate, search_args = _customer_keyword_filter("keyed", search)
+        match_column = f", bool_or({predicate}) over (partition by customer_groups.group_key, keyed.team_side) as matches_search"
+        owner_clause += " and ranked.matches_search"
+    else:
+        search_args = []
+    where, params = build_customer_where(row_filters, user, enforce_user_scope=enforce_user_scope)
+    params = params + search_args
     limit = int(page_size)
     offset = (max(int(page), 1) - 1) * limit
     select_cols = customer_select_columns()
@@ -1833,6 +1969,16 @@ def fetch_customer_page(
         {where}
       ) keyed
     """
+    ranked_sql = f"""
+        with recursive {_CUSTOMER_PHONE_GROUP_CTES}, keyed as (select * {source_sql}),
+        ranked as (
+          select keyed.*, row_number() over (
+            partition by customer_groups.group_key, keyed.team_side
+            order by {_current_customer_row_order("keyed")}
+          ) as rn {match_column}
+          from keyed join customer_groups on customer_groups.phone_key = keyed.phone_key
+        )
+    """
     with neon_connection() as conn:
         with conn.cursor() as cur:
             # One entry per customer per side. The customer is the phone group,
@@ -1842,8 +1988,13 @@ def fetch_customer_page(
             # so a filter that hides the linking order cannot split them again.
             # Both sides still get their own entry, so the CRM owner is never
             # hidden behind a newer Upsell order.
-            cur.execute(
-                f"""
+            if owner_clause:
+                cur.execute(
+                    f"{ranked_sql} select count(*) as total from ranked where rn = 1 and {owner_clause}",
+                    params + owner_args,
+                )
+            else:
+                cur.execute(f"""
                 with recursive {_CUSTOMER_PHONE_GROUP_CTES},
                 keyed as (select * {source_sql})
                 select count(*) as total from (
@@ -1851,28 +2002,15 @@ def fetch_customer_page(
                   from keyed
                   join customer_groups on customer_groups.phone_key = keyed.phone_key
                 ) entries
-                """,
-                params,
-            )
+                """, params)
             total = int(cur.fetchone()["total"] or 0)
             cur.execute(
                 f"""
-                with recursive {_CUSTOMER_PHONE_GROUP_CTES},
-                keyed as (select * {source_sql}),
-                ranked as (
-                  select
-                    keyed.*,
-                    row_number() over (
-                      partition by customer_groups.group_key, keyed.team_side
-                      order by {_current_customer_row_order("keyed")}
-                    ) as rn
-                  from keyed
-                  join customer_groups on customer_groups.phone_key = keyed.phone_key
-                ),
+                {ranked_sql},
                 page as (
                   select *
                   from ranked
-                  where rn = 1
+                  where rn = 1 {f"and {owner_clause}" if owner_clause else ""}
                   order by {_current_customer_row_order("ranked")}
                   limit %s offset %s
                 ),
@@ -1908,7 +2046,7 @@ def fetch_customer_page(
                 left join followup on followup.followup_page_id = page.id
                 order by {_current_customer_row_order("page")}
                 """,
-                params + [limit, offset],
+                params + owner_args + [limit, offset],
             )
             return cur.fetchall(), total
 
@@ -2259,6 +2397,20 @@ from crm_data.dashboard import (
 )
 
 
+def _customer_owner_filter(column: str, staff: str) -> tuple[str, list]:
+    if staff == "ไม่มีผู้ดูแล":
+        return f"nullif(btrim({column}), '') is null", []
+    if staff and staff != "ทั้งหมด":
+        return f"{column} = %s", [staff]
+    return "", []
+
+
+def _customer_keyword_filter(alias: str, keyword: str) -> tuple[str, list]:
+    fields = ("customer_name", "phone1", "phone2", "postal_code", "tracking_no", "sku", "order_id",
+              "raw_data->>'เลขคำสั่งซื้อ'")
+    return "(" + " or ".join(f"{alias}.{field} ilike %s" for field in fields) + ")", [f"%{keyword}%"] * len(fields)
+
+
 def build_customer_where(
     filters: dict[str, str],
     user: dict | None = None,
@@ -2271,21 +2423,15 @@ def build_customer_where(
         if scope_clause:
             clauses.append(scope_clause)
             params.extend(scope_params)
-    staff = clean(filters.get("staff"))
     keyword = clean(filters.get("keyword"))
-    if staff and staff != "ทั้งหมด":
-        clauses.append("d.owner = %s")
-        params.append(staff)
+    owner_clause, owner_args = _customer_owner_filter(_active_owner_sql("d.owner"), clean(filters.get("staff")))
+    if owner_clause:
+        clauses.append(owner_clause)
+        params.extend(owner_args)
     if keyword:
-        like = f"%{keyword}%"
-        clauses.append(
-            "("
-            "d.customer_name ilike %s or d.phone1 ilike %s or d.phone2 ilike %s or "
-            "d.postal_code ilike %s or d.tracking_no ilike %s or d.sku ilike %s or "
-            "d.order_id ilike %s or d.raw_data->>'เลขคำสั่งซื้อ' ilike %s"
-            ")"
-        )
-        params.extend([like, like, like, like, like, like, like, like])
+        keyword_clause, keyword_args = _customer_keyword_filter("d", keyword)
+        clauses.append(keyword_clause)
+        params.extend(keyword_args)
     return "where " + " and ".join(clauses), params
 
 
@@ -4313,35 +4459,15 @@ OWNER_SYNC_SOURCE_PAGE = "import_excel.owner_sync"
 
 
 def fetch_crm_side_rows_by_phones(phones: list[str]) -> list[dict]:
-    """Valid CRM-side order rows carrying any of these phone numbers.
+    """Read the CRM side of each linked customer, without writing a preview."""
+    from crm_data.owner_sync import read_owner_sync_rows
 
-    Read-only. The open side (Upsell and no team) is deliberately left out:
-    an upload of CRM rows must not touch the other side's owner.
-    """
     wanted = sorted({normalize_phone(phone) for phone in phones if normalize_phone(phone)})
     if not wanted:
         return []
-    ensure_crm_data_imports_schema()
     with neon_connection() as conn:
         with conn.cursor() as cur:
-            cur.execute(
-                f"""
-                select
-                  d.id::text as id,
-                  d.phone1,
-                  d.phone2,
-                  d.owner,
-                  d.staff_code,
-                  d.customer_name
-                from public.crm_data_imports d
-                {_order_team_joins("d")}
-                where d.import_status = 'valid'
-                  and (d.phone1 = any(%s) or d.phone2 = any(%s))
-                  and {_ORDER_TEAM_SIDE_SQL} = %s
-                """,
-                [wanted, wanted, OWNERSHIP_SIDE_CRM],
-            )
-            return cur.fetchall()
+            return read_owner_sync_rows(cur, wanted)
 
 
 def apply_owner_sync_updates(
@@ -4349,71 +4475,18 @@ def apply_owner_sync_updates(
     user: dict | None,
     request_id: str,
 ) -> dict:
-    """Rewrite owner/staff_code on the given row ids, in one transaction.
+    """Revalidate and apply a confirmed owner-only preview atomically."""
+    from crm_data.owner_sync import apply_owner_sync
 
-    `updates` comes straight from the preview, so what the person approved is
-    exactly what runs. Each entry is {"phone", "owner", "staff_code",
-    "row_ids", "previous"}. No row is ever inserted or deleted.
-    """
     _assert_editor_customer_record_action(user)
-    request_id = clean(request_id)
-    if not request_id:
+    if not clean(request_id):
         raise ValueError("request_id is required")
-    cleaned: list[dict] = []
-    for update in updates or []:
-        owner = clean(update.get("owner"))
-        staff_code = clean(update.get("staff_code"))
-        row_ids = [clean(row_id) for row_id in update.get("row_ids") or [] if clean(row_id)]
-        if not owner or not staff_code or not row_ids:
-            continue
-        cleaned.append(
-            {
-                "phone": clean(update.get("phone")),
-                "owner": owner,
-                "staff_code": staff_code,
-                "row_ids": row_ids,
-                "previous": update.get("previous") or [],
-            }
-        )
-    if not cleaned:
+    if not updates:
         return {"updated_rows": 0, "updated_customers": 0, "audit_logged": 0}
-
-    ensure_crm_data_imports_schema()
-    ensure_crm_data_audit_log_schema()
-    updated_by = clean((user or {}).get("email"))
-    now = now_iso()
-    updated_rows = 0
-    audit_logged = 0
     with neon_connection() as conn:
         try:
             with conn.cursor() as cur:
-                for update in cleaned:
-                    cur.execute(
-                        """
-                        update public.crm_data_imports
-                        set owner = %s,
-                            staff_code = %s,
-                            updated_by = %s,
-                            updated_at = %s
-                        where id::text = any(%s)
-                          and import_status = 'valid'
-                        """,
-                        [update["owner"], update["staff_code"], updated_by, now, update["row_ids"]],
-                    )
-                    updated_rows += int(cur.rowcount or 0)
-                    if _insert_crm_audit_log(
-                        cur,
-                        request_id=f"{request_id}:{update['phone'] or update['row_ids'][0]}",
-                        action_type="OWNER_SYNC_FROM_FILE",
-                        entity_type="customer_phone",
-                        entity_key=update["phone"] or update["row_ids"][0],
-                        actor=user,
-                        source_page=OWNER_SYNC_SOURCE_PAGE,
-                        before_snapshot=update["previous"],
-                        after_snapshot={"owner": update["owner"], "staff_code": update["staff_code"]},
-                        metadata={"row_ids": update["row_ids"], "side": OWNERSHIP_SIDE_CRM},
-                    ):
-                        audit_logged += 1
+                result = apply_owner_sync(cur, updates, user, clean(request_id))
             conn.commit()
         except Exception:
             conn.rollback()
@@ -4422,10 +4495,8 @@ def apply_owner_sync_updates(
         fetch_customer_page,
         fetch_customer_export_rows,
         fetch_filter_options,
+        fetch_followup_filter_options,
         fetch_crm_owner_options,
+        fetch_sales_report_owner_options,
     )
-    return {
-        "updated_rows": updated_rows,
-        "updated_customers": len(cleaned),
-        "audit_logged": audit_logged,
-    }
+    return result

@@ -36,6 +36,7 @@ from permissions import (
     can_manage_all,
     can_manage_customer_records,
 )
+from ui.customer_export_ui import UNASSIGNED_OWNER_LABEL, assigned_owner_name, customer_export_owner
 from ui.pagination import get_pagination_state, render_pagination
 from ui.glass_theme import inject_liquid_glass
 
@@ -138,7 +139,8 @@ def render_filters(user: dict) -> dict[str, str]:
         options = {"owners": []}
     with st.form("customer_filters"):
         col1, col2 = st.columns([1, 2])
-        staff = col1.selectbox("ผู้ดูแล", [ALL] + options.get("owners", []))
+        staff_options = list(dict.fromkeys([ALL, UNASSIGNED_OWNER_LABEL, *options.get("owners", [])]))
+        staff = col1.selectbox("ผู้ดูแล", staff_options)
         keyword = col2.text_input("ค้นหา", placeholder="ชื่อ / เบอร์ / รหัสไปรษณีย์ / เลขคำสั่งซื้อ")
         submitted = st.form_submit_button("ค้นหา", use_container_width=True)
     if submitted:
@@ -263,7 +265,7 @@ def customer_export_row(row: dict) -> dict:
         "รหัสไปรษณีย์": pick("postal_code", "รหัสไปรษณีย์", "postcode"),
         "พนักงานเปิดบิล": pick("billing_staff", "พนักงานเปิดบิล", "ผู้ขาย"),
         "พนักงานอัพเซลล์": pick("upsell_staff", "พนักงานอัพเซลล์", "พนักงาน UPSELL"),
-        "พนักงานดูแล": pick("owner", "พนักงานดูแล", "ผู้ดูแล"),
+        "พนักงานดูแล": customer_export_owner(row, raw),
     }
 
 
@@ -309,7 +311,7 @@ def render_customer_table(rows: list[dict], user: dict) -> None:
         cols[1].write(clean(row.get("customer")) or "-")
         cols[2].write(clean(row.get("phone1")) or clean(row.get("phone2")) or "-")
         cols[3].write(clean(row.get("product_name")) or "-")
-        cols[4].write(clean(row.get("sales_staff")) or "-")
+        cols[4].write(clean(row.get("sales_staff")) or UNASSIGNED_OWNER_LABEL)
         cols[5].write(team_side_label(row.get("team_side")))
         cols[6].write(follow_marker_display(row.get("followup_status")))
         if url:
@@ -343,7 +345,7 @@ def render_customer_detail(
     info_cols = st.columns(3)
     info_cols[0].metric("สินค้า", clean(row.get("product_name")) or "-")
     info_cols[1].metric("SKU", clean(row.get("sku")) or "-")
-    info_cols[2].metric("ผู้ดูแล", clean(row.get("sales_staff")) or "-")
+    info_cols[2].metric("ผู้ดูแล", clean(row.get("sales_staff")) or UNASSIGNED_OWNER_LABEL)
 
     history_rows = unique_order_history(row)
     st.markdown("#### ประวัติสั่งซื้อเก่า")
@@ -367,7 +369,7 @@ def render_customer_actions(
         st.caption("ไม่มีสิทธิ์แก้ไขรายการนี้")
         return
 
-    current_owner = clean(row.get("sales_staff"))
+    current_owner = assigned_owner_name(row.get("sales_staff"))
     current_url = clean(row.get("product_url"))
     options = list(owner_options)
     staff_code_by_owner_name = dict(owner_name_to_staff_code)
@@ -693,7 +695,7 @@ def owner_staff_choices(rows: list[dict]) -> tuple[list[str], dict[str, str]]:
     staff_code_by_name: dict[str, str] = {}
     seen_codes: set[str] = set()
     for row in rows:
-        name = clean(row.get("staff_name"))
+        name = assigned_owner_name(row.get("staff_name"))
         staff_code = clean(row.get("staff_code"))
         if name and staff_code and staff_code not in seen_codes:
             names.append(name)

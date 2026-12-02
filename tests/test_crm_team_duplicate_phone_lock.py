@@ -377,8 +377,8 @@ assert find_conflict_for_rows([row_with(unassigned_duplicate_row(), order_date="
 # same staff_code on the current row -> allowed even when the display name differs
 assert find_conflict_for_rows([row_with(same_staff_code_duplicate_row(), order_date="2026-08-01"), crm_history_row]) is None
 
-# owner name matches after normalisation -> allowed even when staff_code differs
-assert find_conflict_for_rows([row_with(same_owner_name_duplicate_row(), order_date="2026-08-01"), crm_history_row]) is None
+# A display name is not an identity when two known employee codes differ.
+assert find_conflict_for_rows([row_with(same_owner_name_duplicate_row(), order_date="2026-08-01"), crm_history_row])
 
 # no rows at all -> allowed
 assert find_conflict_for_rows([]) is None
