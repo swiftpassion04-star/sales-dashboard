@@ -189,6 +189,26 @@ def summarize_sales_report_rows(rows: list[dict]) -> dict:
     return summary
 
 
+def _summarize_sales_totals(totals: list[dict] | None) -> dict:
+    """Format all-range counts without folding starred sales into plain types."""
+    summary = {
+        "NEW_ORDER": {"sales_amount": 0.0, "order_count": 0, "aov": 0.0},
+        "UPSELL": {"sales_amount": 0.0, "order_count": 0, "aov": 0.0},
+    }
+    for row in totals or []:
+        amount = float(row.get("sales_amount") or 0)
+        count = int(row.get("order_count") or 0)
+        summary[row["sale_type"]] = {
+            "sales_amount": amount, "order_count": count, "aov": amount / count if count else 0.0
+        }
+    amount = sum(row["sales_amount"] for row in summary.values())
+    count = sum(row["order_count"] for row in summary.values())
+    summary["TOTAL"] = {
+        "sales_amount": amount, "order_count": count, "aov": amount / count if count else 0.0
+    }
+    return summary
+
+
 def fetch_sales_report(
     user: dict | None,
     start_date: date,
@@ -211,8 +231,16 @@ def _fetch_sales_report(
     if not crm_sales_report_ready():
         return {"ready": False, "summary": {}, "daily": [], "rows": []}
 
-    rows = fetch_sales_report_rows(user, start_date, end_date, owner_filter)
-    summary = summarize_sales_report_rows(rows)
+    rows = fetch_sales_report_rows(
+        user, start_date, end_date, owner_filter, include_summary=True
+    )
+    totals = rows[0].get("report_totals", []) if rows else []
+    summary = _summarize_sales_totals(totals)
+    # Keep the existing detail schema for exports and deletion controls.
+    rows = [
+        {key: value for key, value in row.items() if key != "report_totals"}
+        for row in rows
+    ]
 
     start_ts, end_ts = _date_bounds(start_date, end_date)
     clauses, extra_params = _sales_report_where(user, owner_filter)
@@ -246,13 +274,17 @@ def fetch_sales_report_rows(
     end_date: date,
     owner_filter: str = "ทั้งหมด",
     limit: int = 1000,
+    *,
+    include_summary: bool = False,
 ) -> list[dict]:
     with perf_trace(
         "repo.dashboard.fetch_sales_report_rows",
         count=int(limit),
         role=(user or {}).get("role"),
     ):
-        return _fetch_sales_report_rows(user, start_date, end_date, owner_filter, limit)
+        return _fetch_sales_report_rows(
+            user, start_date, end_date, owner_filter, limit, include_summary=include_summary
+        )
 
 
 def _fetch_sales_report_rows(
@@ -261,12 +293,16 @@ def _fetch_sales_report_rows(
     end_date: date,
     owner_filter: str = "ทั้งหมด",
     limit: int = 1000,
+    *,
+    include_summary: bool = False,
 ) -> list[dict]:
     from neon_utils import (
         ensure_crm_data_imports_schema,
         neon_column_exists,
         neon_connection,
     )
+
+    from permissions import can_export_customers
 
     ensure_crm_data_imports_schema()
     if not crm_sales_report_ready():
@@ -294,6 +330,47 @@ def _fetch_sales_report_rows(
     if neon_column_exists("crm_data_imports", "uploaded_by"):
         creator_sources.append("nullif(d.uploaded_by, '')")
     creator_expr = f"coalesce({', '.join(creator_sources)}, '')" if creator_sources else "''"
+
+    # Fetch at most one phone from the exact source row, after limiting
+    # the displayed details. Do not add it to the aggregate or role scope.
+    phone_select = ""
+    if can_export_customers(user):
+        phone_select = """
+                  , (
+                    select coalesce(
+                      nullif(btrim(phone_source.phone1), ''),
+                      nullif(btrim(phone_source.phone2), '')
+                    )
+                    from public.crm_data_imports phone_source
+                    where phone_source.id = detail.first_id
+                  ) as order_phone
+        """
+
+    # Use the same deduplicated line-item relation for both views: totals
+    # over every match and the small chronological slice for the table.
+    summary_cte = ""
+    summary_select = ""
+    if include_summary:
+        summary_cte = """
+                , full_totals as (
+                  select sale_type, sum(amount) as sales_amount,
+                    count(distinct normalized_order_id) filter (
+                      where upper(normalized_order_id) not in ('', 'NULL', 'NONE', 'NAN', 'NAT')
+                    ) as order_count
+                  from (
+                    select sale_type, amount, regexp_replace(
+                      order_id, '^[[:space:]]+|[[:space:]]+$', '', 'g'
+                    ) as normalized_order_id
+                    from base
+                  ) normalized
+                  group by sale_type
+                )
+        """
+        summary_select = """
+                  , case when row_number() over (order by created_at asc, first_id asc) = 1
+                    then (select jsonb_agg(to_jsonb(t)) from full_totals t)
+                   end as report_totals
+        """
 
     with neon_connection() as conn:
         with conn.cursor() as cur:
@@ -329,6 +406,12 @@ def _fetch_sales_report_rows(
                     coalesce(d.amount, 0),
                     coalesce(nullif(creator.staff_name, ''), {creator_expr})
                 )
+                {summary_cte}
+                , detail as (
+                  select * from base
+                  order by created_at asc, first_id asc
+                  limit %s
+                )
                 select
                   to_char(created_at at time zone 'Asia/Bangkok', 'HH24:MI') as sale_time,
                   sale_type,
@@ -340,9 +423,10 @@ def _fetch_sales_report_rows(
                   created_staff,
                   record_ids,
                   can_delete
-                from base
+                  {summary_select}
+                  {phone_select}
+                from detail
                 order by created_at asc, first_id asc
-                limit %s
                 """,
                 params,
             )

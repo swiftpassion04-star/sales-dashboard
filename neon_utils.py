@@ -1979,34 +1979,25 @@ def fetch_customer_page(
           from keyed join customer_groups on customer_groups.phone_key = keyed.phone_key
         )
     """
+    # Reuse the same group calculation for the count and page, in one
+    # statement/snapshot, without changing phone, team, owner or search rules.
+    # Keep the no-owner count on distinct keys rather than ranking every row.
+    if owner_clause:
+        counted_sql = f"select count(*) as total from ranked where rn = 1 and {owner_clause}"
+    else:
+        counted_sql = """
+            select count(*) as total from (
+              select distinct customer_groups.group_key, keyed.team_side
+              from keyed
+              join customer_groups on customer_groups.phone_key = keyed.phone_key
+            ) entries
+        """
     with neon_connection() as conn:
         with conn.cursor() as cur:
-            # One entry per customer per side. The customer is the phone group,
-            # not the single phone_key: an order that adds a lower-numbered
-            # backup phone lands under a different key, and grouping by key
-            # alone listed one person twice. Grouping runs over all valid rows,
-            # so a filter that hides the linking order cannot split them again.
-            # Both sides still get their own entry, so the CRM owner is never
-            # hidden behind a newer Upsell order.
-            if owner_clause:
-                cur.execute(
-                    f"{ranked_sql} select count(*) as total from ranked where rn = 1 and {owner_clause}",
-                    params + owner_args,
-                )
-            else:
-                cur.execute(f"""
-                with recursive {_CUSTOMER_PHONE_GROUP_CTES},
-                keyed as (select * {source_sql})
-                select count(*) as total from (
-                  select distinct customer_groups.group_key, keyed.team_side
-                  from keyed
-                  join customer_groups on customer_groups.phone_key = keyed.phone_key
-                ) entries
-                """, params)
-            total = int(cur.fetchone()["total"] or 0)
             cur.execute(
                 f"""
                 {ranked_sql},
+                counted as ({counted_sql}),
                 page as (
                   select *
                   from ranked
@@ -2041,14 +2032,23 @@ def fetch_customer_page(
                 select
                   {select_cols},
                   page.team_side,
-                  coalesce(followup.followup_status, '0') as followup_status
-                from page
+                  coalesce(followup.followup_status, '0') as followup_status,
+                  counted.total as customer_result_total
+                from counted
+                left join page on true
                 left join followup on followup.followup_page_id = page.id
                 order by {_current_customer_row_order("page")}
                 """,
-                params + owner_args + [limit, offset],
+                params + owner_args + owner_args + [limit, offset],
             )
-            return cur.fetchall(), total
+            rows = cur.fetchall()
+            total = int(rows[0]["customer_result_total"]) if rows else 0
+            # COUNT produces one row even when the page is empty; remove
+            # that sentinel and the private count column from the response.
+            return [
+                {k: v for k, v in row.items() if k != "customer_result_total"}
+                for row in rows if row["id"] is not None
+            ], total
 
 
 # Customer-level priority levels for the export, highest first. A customer's

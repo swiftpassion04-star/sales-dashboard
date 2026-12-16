@@ -215,7 +215,7 @@ def render_sales_order_table(
     display_rows = rows[:display_limit]
     st.caption(f"แสดง {len(display_rows):,} จากทั้งหมด {len(rows):,} รายการ")
     if len(rows) >= 1000:
-        st.caption("ข้อมูลทั้งหมดอาจมีมากกว่าที่ดึงมา ระบบแสดงตามช่วงวันที่/ตัวกรองปัจจุบัน")
+        st.caption("ตารางแสดงรายละเอียดได้สูงสุด 1,000 แถว ส่วนยอดสรุปด้านบนคิดจากทุกรายการที่ตรงตัวกรอง")
     st.markdown(
         """
 <style>
@@ -322,8 +322,8 @@ def render_sales_order_table(
     html_parts.append("</div>")
     st.markdown("".join(html_parts), unsafe_allow_html=True)
     # Exports exactly `display_rows` -- the rows rendered above, after the
-    # "จำนวนแถวที่แสดง" limit -- so the file matches what is on screen.
-    render_sales_report_download(display_rows, start_date=start_date, end_date=end_date)
+    # "จำนวนแถวที่แสดง" limit; only EDITOR may export the extra phone column.
+    render_sales_report_download(display_rows, start_date=start_date, end_date=end_date, user=user)
     render_sales_delete_controls(rows, user)
     st.markdown(
         f"""

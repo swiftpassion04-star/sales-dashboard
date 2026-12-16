@@ -1,0 +1,8 @@
+# Dashboard XLSX: first phone (offline preview)
+
+- Entry point: Dashboard → ตารางรายการขาย → ดาวน์โหลดตารางนี้ (.xlsx).
+- The downloaded `sales_report` sheet preserves the original eight column names, order, row slice, numeric quantity/amount, and filename. Active sessions with the existing customer data export permission (EDITOR) receive `เบอร์โทร` appended as column I; other roles retain the original eight. The on-screen sales table is unchanged.
+- Export only the original order's `phone1`; if empty, use the only available `phone2`. With two present, do not sort or use the second. A missing or invalid number is blank; existing ten-digit Thai numbers are written as text with their leading zero, not Excel formulas. The app reads one source row per displayed line after the existing filter, deduplication and detail limit. No new persisted data, database migration, match key or credentials are needed for this incremental change.
+- Incentive Workspace, CRM V2 and SALES EXPLORER already recognize the old headers and ignore unused extras. Do not change their matching or start storing the phone; CRM V2 still uses Inout as its authoritative phone source.
+- This keeps existing date behavior. The sheet records time, not a per-row order date. For daily imports, select one report date and verify the target day in the importer before committing. The download includes only the table rows currently shown (not every row included in the aggregate).
+- This is a local-only revision; no production deployment, import, settings change or real customer download. Before releasing, check current remote head, use safe timing with owner confirmation, then verify EDITOR and staff behavior and importer preview without committing real import.

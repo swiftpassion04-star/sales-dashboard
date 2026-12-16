@@ -6,7 +6,7 @@ import streamlit as st
 from auth_utils import current_user, require_login
 from crm_data.common import BANGKOK_TZ
 from crm_theme import badge, render_page_header
-from nav_utils import render_sidebar_nav
+from nav_utils import CUSTOMERS_PAGE, legacy_followup_enabled, render_sidebar_nav
 import neon_utils as neon
 from neon_utils import (
     FOLLOWUP_PRIORITY_OPTIONS,
@@ -68,6 +68,10 @@ st.set_page_config(page_title="Follow-up", layout="wide")
 
 
 def main() -> None:
+    if not legacy_followup_enabled():
+        require_login()
+        st.switch_page(CUSTOMERS_PAGE)
+        return
     with perf_trace("followup.page_render"):
         _render_followup_page()
 

@@ -1,4 +1,5 @@
 import html
+import os
 
 import streamlit as st
 
@@ -6,6 +7,8 @@ from crm_theme import inject_saas_theme, render_page_header
 
 
 PRODUCTS_PAGE = "pages/products.py"
+CUSTOMERS_PAGE = "pages/customers.py"
+LEGACY_FOLLOWUP_PAGE = "pages/followup.py"
 
 
 # Canonical CRM routes. Legacy Thai-named pages remain in the repo for
@@ -22,8 +25,8 @@ NAV_GROUPS = [
     (
         "ลูกค้า",
         [
-            ("🔍ค้นหาลูกค้า", "pages/customers.py"),
-            ("🔔ติดตามลูกค้า", "pages/followup.py"),
+            ("🔍ค้นหาลูกค้า", CUSTOMERS_PAGE),
+            ("🔔ติดตามลูกค้า", LEGACY_FOLLOWUP_PAGE),
             ("🛒เพิ่มคำสั่งซื้อ", "pages/import_excel.py"),
         ],
     ),
@@ -44,6 +47,19 @@ NAV_GROUPS = [
 ]
 
 
+def legacy_followup_enabled() -> bool:
+    """Opt in only when the legacy queue is temporarily needed."""
+    return os.getenv("SALES_DASHBOARD_ENABLE_LEGACY_FOLLOWUP", "").strip() == "1"
+
+
+def visible_nav_groups():
+    show_followup = legacy_followup_enabled()
+    return [
+        (group, [(label, page) for label, page in links if show_followup or page != LEGACY_FOLLOWUP_PAGE])
+        for group, links in NAV_GROUPS
+    ]
+
+
 def _has_auth_session() -> bool:
     return bool(st.session_state.get("auth_user") and st.session_state.get("auth_role"))
 
@@ -62,7 +78,7 @@ def render_sidebar_nav(disabled: bool | None = None) -> None:
 """,
         unsafe_allow_html=True,
     )
-    for group, links in NAV_GROUPS:
+    for group, links in visible_nav_groups():
         st.sidebar.markdown(f'<div class="crm-nav-title">{group}</div>', unsafe_allow_html=True)
         for label, page in links:
             if disabled:

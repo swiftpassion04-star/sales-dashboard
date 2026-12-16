@@ -448,7 +448,7 @@ assert "order by order_date" not in lock_statement
 assert ", id desc" not in lock_statement
 assert "uploaded_at desc nulls last" not in lock_statement
 
-customer_page_connection = FakeConnection([{"total": 0, "id": "1", "order_date": "2026-08-01"}])
+customer_page_connection = FakeConnection([{"customer_result_total": 1, "id": "1", "order_date": "2026-08-01"}])
 try:
     neon.ensure_crm_data_imports_schema = lambda: None
     neon.neon_connection = lambda: fake_neon_connection_for(customer_page_connection)

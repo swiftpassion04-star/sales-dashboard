@@ -39,6 +39,7 @@ from permissions import (
 from ui.customer_export_ui import UNASSIGNED_OWNER_LABEL, assigned_owner_name, customer_export_owner
 from ui.pagination import get_pagination_state, render_pagination
 from ui.glass_theme import inject_liquid_glass
+from ui.perf import perf_trace
 
 
 PAGE_SIZE_OPTIONS = [10, 25, 50, 100, 500, 1000]
@@ -112,7 +113,14 @@ def main() -> None:
     )
 
     with st.spinner("กำลังโหลดข้อมูลลูกค้า..."):
-        rows, total = fetch_customer_page(filters, page_size, page, user, enforce_user_scope=False)
+        with perf_trace(
+            "customers.fetch_page",
+            action="search" if filters.get("keyword") else "list",
+            role=user.get("role"),
+            page=page,
+            page_size=page_size,
+        ):
+            rows, total = fetch_customer_page(filters, page_size, page, user, enforce_user_scope=False)
 
     page_size, page = render_pagination(
         total_rows=total,

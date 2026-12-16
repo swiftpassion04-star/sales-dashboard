@@ -2,7 +2,7 @@ import streamlit as st
 
 from auth_utils import current_user, require_login
 from crm_theme import render_page_header
-from nav_utils import render_sidebar_nav
+from nav_utils import legacy_followup_enabled, render_sidebar_nav
 from neon_utils import fetch_dashboard_kpis
 
 
@@ -26,12 +26,14 @@ def main() -> None:
     cols[5].metric("อัปเดตล่าสุด", kpis["latest_update"][:10] if kpis["latest_update"] else "-")
 
     st.markdown('<div class="crm-section-title">Quick Access</div>', unsafe_allow_html=True)
-    c1, c2, c3 = st.columns(3)
-    with c1:
+    show_followup = legacy_followup_enabled()
+    shortcuts = st.columns(3 if show_followup else 2)
+    with shortcuts[0]:
         st.page_link("pages/customers.py", label="เปิดหน้าค้นหาลูกค้า")
-    with c2:
-        st.page_link("pages/followup.py", label="เปิดหน้าติดตามลูกค้า")
-    with c3:
+    if show_followup:
+        with shortcuts[1]:
+            st.page_link("pages/followup.py", label="เปิดหน้าติดตามลูกค้า")
+    with shortcuts[-1]:
         st.page_link("pages/import_excel.py", label="เปิดหน้าเพิ่มคำสั่งซื้อ")
 
 

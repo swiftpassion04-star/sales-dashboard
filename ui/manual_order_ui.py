@@ -4,6 +4,7 @@ from math import isfinite
 import streamlit as st
 
 from app_logging import log_exception, user_error_message
+from crm_data import sheet_catalog
 from crm_data.common import BANGKOK_TZ
 import neon_utils as neon
 from ui.perf import perf_trace
@@ -85,23 +86,6 @@ def _render_manual_order_form(user: dict, is_editor: bool) -> None:
                 },
             )
             st.warning(user_error_message(error_reference_id))
-    try:
-        with perf_trace("manual_order.load_product_options", role=user.get("role")):
-            product_options = fetch_manual_product_options()
-    except Exception as exc:
-        product_options = []
-        error_reference_id = log_exception(
-            "manual_order_product_load_failed",
-            exc,
-            safe_metadata_values={
-                "page": "manual_order",
-                "action": "load_products",
-                "component": "manual_order",
-                "outcome": "failure",
-            },
-        )
-        st.warning(user_error_message(error_reference_id))
-
     with st.container(border=True):
         with st.form("manual_order_form", clear_on_submit=False, border=False):
             col1, col2 = st.columns(2)
@@ -154,6 +138,7 @@ def _render_manual_order_form(user: dict, is_editor: bool) -> None:
             st.session_state["manual_product_selector_open"] = True
             st.rerun()
 
+        product_options = load_manual_product_options_if_open(user.get("role"))
         render_manual_product_picker(product_options)
 
     if delete_item_index is not None:
@@ -314,6 +299,27 @@ def clear_manual_order_form_state() -> None:
     st.session_state.pop("manual_owner_disabled", None)
 
 
+def load_manual_product_options_if_open(role: str | None) -> list[dict]:
+    if not st.session_state.get("manual_product_selector_open"):
+        return []
+    try:
+        with perf_trace("manual_order.load_product_options", role=role):
+            return fetch_manual_product_options()
+    except Exception as exc:
+        error_reference_id = log_exception(
+            "manual_order_product_load_failed",
+            exc,
+            safe_metadata_values={
+                "page": "manual_order",
+                "action": "load_products",
+                "component": "manual_order",
+                "outcome": "failure",
+            },
+        )
+        st.warning(user_error_message(error_reference_id))
+        return []
+
+
 def fetch_manual_product_options() -> list[dict]:
     return neon.fetch_order_product_options()
 
@@ -431,12 +437,29 @@ def selected_manual_product(product_options: list[dict]) -> dict:
     return {}
 
 
-def render_product_picker_thumbnail(container, product: dict, width: int = 48) -> None:
+def render_product_picker_thumbnail(
+    container, product: dict, width: int = 48, *, preview_key: str | None = None,
+) -> None:
     image_url = selected_product_image_preview_url(product)
-    if image_url:
+    if not image_url:
+        container.caption("ไม่มีรูป")
+        return
+    if not sheet_catalog.drive_id(image_url):
         container.image(image_url, width=width)
+        return
+    # A Drive viewer link is HTML, not an image. Fetch only the product
+    # explicitly requested, never an entire page of private thumbnails.
+    if not preview_key or not container.button("ดูรูป", key=f"manual_drive_image_{preview_key}"):
+        return
+    try:
+        config = st.secrets.get("product_catalog_sync", {})
+        data = sheet_catalog.image_bytes(config, image_url) if config.get("enabled") is True else None
+    except Exception:
+        data = None
+    if data:
+        container.image(data, width=width)
     else:
-        container.caption("\u0e44\u0e21\u0e48\u0e21\u0e35\u0e23\u0e39\u0e1b")
+        container.link_button("เปิดใน Drive", image_url)
 
 
 def render_manual_product_picker(product_options: list[dict]) -> None:
@@ -498,7 +521,7 @@ def render_manual_product_selector_dialog(product_options: list[dict]) -> None:
         for index, product in enumerate(page_items):
             product_key = selected_product_key(product)
             cols = st.columns([0.45, 0.75, 1.8, 1.0, 0.6])
-            render_product_picker_thumbnail(cols[0], product)
+            render_product_picker_thumbnail(cols[0], product, preview_key=f"{page}_{index}_{product_key}")
             cols[1].write(neon.clean(product.get("sku")) or "-")
             cols[2].write(neon.clean(product.get("product_name")) or "-")
             cols[3].write(neon.clean(product.get("product_group")) or "-")
@@ -593,7 +616,9 @@ def remove_manual_order_item(index: int) -> None:
 
 def render_manual_order_item_preview(container, item: dict) -> None:
     image_url = selected_product_image_preview_url(item)
-    if image_url:
+    if sheet_catalog.drive_id(image_url):
+        container.caption("ดูรูปในตัวเลือกสินค้า")
+    elif image_url:
         container.image(image_url, width=120)
 
 

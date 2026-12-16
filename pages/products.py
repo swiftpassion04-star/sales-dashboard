@@ -13,6 +13,7 @@ from crm_data.products import (
     fetch_product_page,
     restore_archived_products,
 )
+from crm_data import sheet_catalog
 from crm_theme import render_page_header
 from nav_utils import render_sidebar_nav
 from permissions import can_edit_products
@@ -179,6 +180,8 @@ def main() -> None:
     )
 
     if is_editor:
+        if sheet_catalog.is_editor(auth_user):
+            render_sheet_catalog_sync(auth_user)
         all_product_options = neon.fetch_product_options()
         render_create_product_form(auth_user)
         render_product_import(auth_user, all_product_options)
@@ -208,6 +211,53 @@ def main() -> None:
         is_editor,
         PRODUCT_STATUS_OPTIONS[status_label],
     )
+
+
+def catalog_config():
+    try:
+        return st.secrets.get("product_catalog_sync", {})
+    except Exception:
+        return {}
+
+
+def render_sheet_catalog_sync(user: dict) -> None:
+    config = catalog_config()
+    state = "product_sheet_catalog_preview_v1"
+    if not sheet_catalog.is_editor(user) or config.get("enabled") is not True:
+        st.session_state.pop(state, None)
+        return
+    with st.expander("ซิงก์สินค้า · Google Sheets"):
+        st.caption("อัปเดตเฉพาะรายการสินค้า ไม่แก้ประวัติออเดอร์ ราคา หรือสต็อก")
+        if st.button("ซิงก์สินค้า: ดูตัวอย่าง", key="sheet_catalog_preview"):
+            st.session_state.pop(state, None)
+            try:
+                source = sheet_catalog.source_rows(config)
+                plan = sheet_catalog.preview(source, user)
+                st.session_state[state] = {"actor": user.get("email"), "plan": plan}
+            except Exception:
+                st.error("อ่านชีตหรือสร้างตัวอย่างไม่สำเร็จ ไม่มีข้อมูลถูกเปลี่ยน")
+        snapshot = st.session_state.get(state)
+        if not snapshot or snapshot["actor"] != user.get("email"):
+            return
+        plan = snapshot["plan"]
+        labels = {"add": "เพิ่ม", "link": "จับคู่ครั้งแรก", "update": "อัปเดต",
+                  "review": "พักตรวจ", "unchanged": "เหมือนเดิม"}
+        st.caption(" · ".join(f"{label}: {sum(p['action'] == k for p in plan)}"
+                            for k, label in labels.items()))
+        st.dataframe([{"แถว": p["row"], "SKU": p["sku"], "สินค้า": p["product_name"],
+                       "ผล": labels[p["action"]], "หมายเหตุ": p["reason"]}
+                      for p in plan if p["action"] != "unchanged"], hide_index=True)
+        actionable = any(p["action"] in {"add", "link", "update"} for p in plan)
+        if st.button("ยืนยันซิงก์สินค้า", key="sheet_catalog_apply", disabled=not actionable):
+            st.session_state.pop(state, None)
+            try:
+                latest = sheet_catalog.source_rows(config)
+                count = sheet_catalog.apply(latest, plan, user)
+            except Exception:
+                st.error("ซิงก์ไม่สำเร็จหรือข้อมูลเปลี่ยน กรุณาดูตัวอย่างใหม่")
+                return
+            clear_product_master_caches()
+            st.success(f"ซิงก์สินค้าแล้ว {count:,} รายการ")
 
 
 def render_create_product_form(auth_user: dict) -> None:
@@ -803,7 +853,20 @@ def render_product_image_preview(image_url: str, container=st) -> None:
     safe_url = normalize_product_image_url(image_url)
     if not safe_url:
         return
-    container.image(safe_url, width=140)
+    if not sheet_catalog.drive_id(safe_url):
+        container.image(safe_url, width=140)
+        return
+    config = catalog_config()
+    if config.get("enabled") is True:
+        try:
+            data = sheet_catalog.image_bytes(config, safe_url)
+            if data:
+                container.image(data, width=140)
+                return
+        except Exception:
+            pass
+    container.caption("แสดงรูปไม่ได้ เปิดลิงก์ด้วยบัญชี Google ที่มีสิทธิ์")
+    container.link_button("เปิดรูปใน Drive", safe_url)
 
 
 def clean(value) -> str:

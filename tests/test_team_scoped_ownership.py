@@ -234,7 +234,7 @@ def test_newest_row_wins_within_a_side():
 
 
 def test_directory_sql_carries_the_side_split_when_executed():
-    with _patched([{"total": 0, "id": "1", "order_date": "2026-08-01"}]) as connection:
+    with _patched([{"customer_result_total": 1, "id": "1", "order_date": "2026-08-01"}]) as connection:
         neon.fetch_customer_page({}, 10, 1, user=None, enforce_user_scope=False)
     statement = connection.cursor_instance.statement
     assert "partition by customer_groups.group_key, keyed.team_side" in statement
