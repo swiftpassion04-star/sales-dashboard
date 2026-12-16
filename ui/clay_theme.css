@@ -52,7 +52,6 @@
 .stApp:has(.crm-clay-v20) .st-key-crm-clay-dock [data-testid="stColumn"]{flex:1 0 auto!important;min-width:0!important;width:auto!important}
 .stApp:has(.crm-clay-v20) .st-key-crm-clay-dock [data-testid="stElementContainer"]{width:auto!important}
 .stApp:has(.crm-clay-v20) .st-key-crm-clay-dock a{min-height:40px;padding:7px 12px!important;border-radius:25px;white-space:nowrap;}
-.stApp:has(.crm-clay-v20) .st-key-crm-clay-dock .st-key-crm-clay-add a{background:linear-gradient(#fff,#f8e7dd)!important;border-radius:50%;box-shadow:var(--clay-shadow)}
 .stApp:has(.crm-clay-v20) .crm-shell-header:not(.crm-clay-hero){background:none!important;box-shadow:none!important;backdrop-filter:none!important;border:none!important;padding:0!important}
 .stApp:has(.crm-clay-v20) .crm-shell-header .crm-title{color:var(--clay-dark)!important}
 .stApp:has(.crm-clay-v20) .crm-shell-header .crm-subtitle,
@@ -134,4 +133,47 @@
     box-shadow:0 0 0 100vw #3a241b55!important
   }
   .stApp:has(.crm-clay-v20) [data-testid="stMain"]{width:100%;flex:1 1 100%}
+}
+
+/* Keep every dock label readable on narrow phones. */
+@media(max-width:460px){
+  .stApp:has(.crm-clay-v20) .st-key-crm-clay-dock{width:calc(100vw - 16px);max-width:420px}
+  .stApp:has(.crm-clay-v20) .st-key-crm-clay-dock [data-testid="stColumn"]{flex:1 1 0!important}
+  .stApp:has(.crm-clay-v20) .st-key-crm-clay-dock a{
+    min-height:44px;padding:4px 3px!important;justify-content:center;text-align:center;white-space:normal
+  }
+  .stApp:has(.crm-clay-v20) .st-key-crm-clay-dock a p{margin:0;white-space:normal;text-wrap:balance;line-height:1.25}
+}
+
+/* PC-first: use the whole workspace and keep dense order data legible. */
+@media(min-width:1100px){
+  .stApp:has(.crm-clay-v20) [data-testid="stAppViewContainer"]{
+    width:calc(100% - 36px);max-width:none;margin-inline:auto
+  }
+  .stApp:has(.crm-clay-v20) .block-container{
+    width:100%;max-width:none;padding-inline:clamp(24px,1.8vw,40px)
+  }
+  .stApp:has(.crm-clay-v20) .st-key-crm-clay-dock a{padding-inline:16px!important}
+  .stApp:has(.crm-clay-v20) .st-key-crm-clay-dock a p,
+  .stApp:has(.crm-clay-v20) [data-testid="stSidebar"] [data-testid="stPageLink-NavLink"] p{
+    font-size:15px!important;line-height:1.45;font-weight:650!important
+  }
+  .stApp:has(.crm-clay-v20) .sales-sheet-grid{
+    grid-template-columns:60px 90px 135px 125px minmax(245px,2.2fr) 100px 116px minmax(160px,1fr)!important
+  }
+  .stApp:has(.crm-clay-v20) :is(.sales-sheet-cell,.crm-table-cell){
+    font-size:16px;line-height:1.5;min-height:44px;padding:10px 12px;overflow-wrap:anywhere
+  }
+}
+.stApp:has(.crm-clay-v20){
+  --clay-dark:#271a13;--clay-muted:#4e362a;--crm-text:#271a13;--crm-muted:#4e362a
+}
+.stApp:has(.crm-clay-v20) :is(.sales-sheet-cell,.crm-table-cell,.sales-summary-label,.sales-summary-value,[data-testid="stMetricValue"]){
+  color:var(--clay-dark)!important
+}
+.stApp:has(.crm-clay-v20) :is(.sales-sheet-grid .sales-sheet-head,.crm-table .crm-table-header){
+  background:#efc09f!important;color:#321908!important;font-weight:800
+}
+.stApp:has(.crm-clay-v20) [data-testid="stCaptionContainer"] p{
+  color:var(--clay-muted)!important
 }

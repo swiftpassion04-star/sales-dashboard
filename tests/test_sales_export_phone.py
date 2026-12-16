@@ -50,9 +50,10 @@ def test_dashboard_button_keeps_current_slice_and_observes_customer_export_permi
         "total_customers": 0, "due_today": 0, "overdue": 0,
         "interested": 0, "won": 0, "latest_update": "",
     })
-    monkeypatch.setattr(neon_utils, "fetch_sales_report", lambda *_: {
-        "ready": True, "rows": rows, "summary": {}, "daily": [],
-    })
+    def fixture_report(*_, include_daily=True):
+        assert include_daily is False
+        return {"ready": True, "rows": rows, "summary": {}, "daily": []}
+    monkeypatch.setattr(neon_utils, "fetch_sales_report", fixture_report)
     original = st.download_button
 
     def capture(*args, **kwargs):

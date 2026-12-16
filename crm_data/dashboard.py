@@ -214,9 +214,13 @@ def fetch_sales_report(
     start_date: date,
     end_date: date,
     owner_filter: str = "ทั้งหมด",
+    *,
+    include_daily: bool = True,
 ) -> dict:
     with perf_trace("repo.dashboard.fetch_sales_report", role=(user or {}).get("role")):
-        return _fetch_sales_report(user, start_date, end_date, owner_filter)
+        return _fetch_sales_report(
+            user, start_date, end_date, owner_filter, include_daily=include_daily
+        )
 
 
 def _fetch_sales_report(
@@ -224,6 +228,8 @@ def _fetch_sales_report(
     start_date: date,
     end_date: date,
     owner_filter: str = "ทั้งหมด",
+    *,
+    include_daily: bool = True,
 ) -> dict:
     from neon_utils import ensure_crm_data_imports_schema, neon_connection
 
@@ -241,6 +247,9 @@ def _fetch_sales_report(
         {key: value for key, value in row.items() if key != "report_totals"}
         for row in rows
     ]
+
+    if not include_daily:
+        return {"ready": True, "summary": summary, "daily": [], "rows": rows}
 
     start_ts, end_ts = _date_bounds(start_date, end_date)
     clauses, extra_params = _sales_report_where(user, owner_filter)

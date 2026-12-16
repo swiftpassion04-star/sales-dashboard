@@ -1,7 +1,6 @@
 import html
 from datetime import date, datetime, timedelta
 
-import pandas as pd
 import streamlit as st
 
 from auth_utils import current_user, require_login
@@ -137,8 +136,10 @@ def render_sales_report(user: dict) -> None:
         owner_col.caption("รายงานนี้แสดงเฉพาะข้อมูลของคุณ")
 
     with st.spinner("กำลังโหลดรายงานยอดขายจาก Neon..."):
-        with perf_trace("dashboard.fetch_chart_report_data", role=user.get("role")):
-            report = fetch_sales_report(user, start_date, end_date, owner_filter)
+        with perf_trace("dashboard.fetch_table_report_data", role=user.get("role")):
+            report = fetch_sales_report(
+                user, start_date, end_date, owner_filter, include_daily=False
+            )
     if not report.get("ready"):
         st.warning(
             "ยังใช้งานรายงานยอดขายไม่ได้ กรุณารัน migration "
@@ -178,19 +179,6 @@ def render_sales_report(user: dict) -> None:
         start_date=start_date,
         end_date=end_date,
     )
-
-    daily = report.get("daily") or []
-    if not daily:
-        st.info("ยังไม่พบยอดขายในช่วงเวลานี้")
-        return
-    chart_df = pd.DataFrame(daily)
-    chart_df["sales_date"] = pd.to_datetime(chart_df["sales_date"])
-    pivot = (
-        chart_df.pivot_table(index="sales_date", columns="sale_type", values="sales_amount", aggfunc="sum")
-        .fillna(0)
-        .sort_index()
-    )
-    st.line_chart(pivot, use_container_width=True)
 
 
 def render_sales_order_table(

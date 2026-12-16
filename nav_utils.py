@@ -10,6 +10,13 @@ PRODUCTS_PAGE = "pages/products.py"
 CUSTOMERS_PAGE = "pages/customers.py"
 LEGACY_FOLLOWUP_PAGE = "pages/followup.py"
 
+CLAY_DOCK_LINKS = (
+    ("Dashboard", "pages/dashboard.py"),
+    ("ตารางยอดขายรายวัน", "pages/daily_matrix.py"),
+    ("ค้นหาลูกค้า", CUSTOMERS_PAGE),
+    ("เพิ่มคำสั่งซื้อ", "pages/import_excel.py"),
+)
+
 
 # Canonical CRM routes. Legacy Thai-named pages remain in the repo for
 # compatibility, but the sidebar must only point to these English route files.
@@ -93,20 +100,11 @@ def render_sidebar_nav(disabled: bool | None = None) -> None:
 
     # The dock reuses native Streamlit routes; no duplicate action handlers.
     if not disabled:
-        visible = {page for _, links in visible_nav_groups() for _, page in links}
-        tabs = [(text, target) for text, target in (
-            ("Dashboard", "pages/dashboard.py"),
-            ("ค้นหา", CUSTOMERS_PAGE),
-            ("ยอดขาย", "pages/team_sales.py"),
-            ("สินค้า", PRODUCTS_PAGE),
-        ) if target in visible]
         with st.container(key="crm-clay-dock"):
-            columns = st.columns(len(tabs) + 1)
-            for column, (text, target) in zip(columns, tabs):
+            columns = st.columns(len(CLAY_DOCK_LINKS))
+            for column, (text, target) in zip(columns, CLAY_DOCK_LINKS):
                 with column:
                     st.page_link(target, label=text)
-            with columns[-1], st.container(key="crm-clay-add"):
-                st.page_link("pages/import_excel.py", label="เพิ่มออเดอร์", help="เปิดหน้าเพิ่มคำสั่งซื้อ")
 
 
 def render_placeholder_page(title: str, description: str = "เตรียมพื้นที่สำหรับพัฒนาต่อ") -> None:
