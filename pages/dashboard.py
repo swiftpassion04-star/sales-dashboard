@@ -39,7 +39,7 @@ def _render_dashboard_page() -> None:
     require_login()
     user = current_user() or {}
     inject_liquid_glass("crm-dashboard-glass")
-    render_page_header("Dashboard", "ภาพรวมงาน CRM รายวันสำหรับทีม Telesales")
+    render_page_header("Dashboard", "ภาพรวมงาน CRM รายวันสำหรับทีม Telesales", hero=True)
 
 
     control_cols = st.columns([1.2, 1])

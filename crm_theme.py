@@ -2,6 +2,8 @@ import html
 
 import streamlit as st
 
+from ui.clay_theme import HERO_ART, inject_clay_theme
+
 
 def inject_saas_theme() -> None:
     st.markdown(
@@ -557,12 +559,16 @@ a.crm-outline-link:hover {
 """,
         unsafe_allow_html=True,
     )
+    inject_clay_theme()
 
 
-def render_page_header(title: str, subtitle: str = "", eyebrow: str = "CRM Core") -> None:
+def render_page_header(title: str, subtitle: str = "", eyebrow: str = "CRM Core", *, hero: bool = False) -> None:
+    surface = " crm-clay-hero" if hero else ""
+    art = HERO_ART if hero else ""
     st.markdown(
         f"""
-<div class="crm-shell-header">
+<div class="crm-shell-header{surface}">
+  {art}
   <div>
     <div class="crm-eyebrow">{html.escape(eyebrow)}</div>
     <h1 class="crm-title">{html.escape(title)}</h1>

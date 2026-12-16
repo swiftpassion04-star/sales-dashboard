@@ -72,6 +72,7 @@ def render_sidebar_nav(disabled: bool | None = None) -> None:
     st.sidebar.markdown(
         """
 <div class="crm-nav-brand">
+  <div class="crm-clay-avatar" aria-hidden="true">SD</div>
   <div class="crm-nav-brand-title">Sales CRM</div>
   <div class="crm-nav-brand-subtitle">Telesales workspace</div>
 </div>
@@ -89,6 +90,23 @@ def render_sidebar_nav(disabled: bool | None = None) -> None:
             else:
                 st.sidebar.page_link(page, label=label)
         st.sidebar.markdown('<div class="crm-nav-spacer"></div>', unsafe_allow_html=True)
+
+    # The dock reuses native Streamlit routes; no duplicate action handlers.
+    if not disabled:
+        visible = {page for _, links in visible_nav_groups() for _, page in links}
+        tabs = [(text, target) for text, target in (
+            ("Dashboard", "pages/dashboard.py"),
+            ("ค้นหา", CUSTOMERS_PAGE),
+            ("ยอดขาย", "pages/team_sales.py"),
+            ("สินค้า", PRODUCTS_PAGE),
+        ) if target in visible]
+        with st.container(key="crm-clay-dock"):
+            columns = st.columns(len(tabs) + 1)
+            for column, (text, target) in zip(columns, tabs):
+                with column:
+                    st.page_link(target, label=text)
+            with columns[-1], st.container(key="crm-clay-add"):
+                st.page_link("pages/import_excel.py", label="เพิ่มออเดอร์", help="เปิดหน้าเพิ่มคำสั่งซื้อ")
 
 
 def render_placeholder_page(title: str, description: str = "เตรียมพื้นที่สำหรับพัฒนาต่อ") -> None:

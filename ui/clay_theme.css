@@ -1,0 +1,137 @@
+/* Clay V20 visual layer. No styling or event interception of form widgets. */
+.stApp:has(.crm-clay-v20) {
+  --clay-dark:#3a241b;--clay-muted:#65483a;--clay-focus:#893e23;--clay-edge:#e7c8b6;
+  --clay-shell:radial-gradient(ellipse at 20% 0,#ffead8,transparent 65%),linear-gradient(135deg,#f6cdb1,#efb696);
+  --clay-work:linear-gradient(140deg,#fff8f2,#f8e8e0 78%,#f7e3db);
+  --clay-side:linear-gradient(150deg,#ffe0c8,#f8bf98 60%,#eea57d);
+  --clay-card:linear-gradient(140deg,#fffcf8,#fceee6);
+  --clay-shadow:inset 1px 2px 2px #fffc,inset -2px -4px 7px #6736220c,0 4px 6px #623a2310,0 11px 18px -9px #613e2754;
+  --clay-dock:linear-gradient(170deg,#ffd5baf5,#efa77ef5);
+  color:var(--clay-dark)!important;background:var(--clay-shell)!important;
+}
+.stApp:has(.crm-clay-v20) [data-testid="stAppViewContainer"] {
+  width:min(95%,1420px);margin-inline:auto;align-items:flex-start;
+}
+.stApp:has(.crm-clay-v20) [data-testid="stHeader"]{background:transparent!important}
+.stApp:has(.crm-clay-v20) [data-testid="stMain"]{min-width:0;position:relative}
+.stApp:has(.crm-clay-v20) .block-container{
+  position:relative;margin:26px auto;max-width:100%;min-height:calc(100dvh - 52px);
+  padding:24px 30px 112px;border-radius:32px;background:var(--clay-work);box-shadow:var(--clay-shadow)
+}
+.stApp:has(.crm-clay-v20) :is([data-testid="stSidebar"][aria-expanded="true"],[data-testid="stSidebar"][data-collapsed="false"]){
+  width:clamp(210px,18.5%,263px)!important;min-width:clamp(210px,18.5%,263px)!important;
+  min-height:calc(100dvh - 52px);height:calc(100dvh - 52px);margin:26px -18px 26px 0;
+  border-radius:32px;border:none!important;background:var(--clay-side)!important;box-shadow:var(--clay-shadow)
+}
+.stApp:has(.crm-clay-v20) :is([data-testid="stSidebar"][aria-expanded="true"],[data-testid="stSidebar"][data-collapsed="false"]) > div:first-child{width:100%!important}
+.stApp:has(.crm-clay-v20) [data-testid="stSidebar"] [data-testid="stSidebarContent"]{overflow:auto;padding-right:18px}
+.stApp:has(.crm-clay-v20) .crm-nav-brand{background:none!important;border:0!important;box-shadow:none!important;text-align:center;padding:0!important}
+.stApp:has(.crm-clay-v20) .crm-clay-avatar{
+  margin:0 auto 9px;width:76px;height:76px;display:grid;place-items:center;border-radius:50%;
+  border:4px solid #fff8ef;outline:2px solid #edaf92;font-weight:800;font-size:21px;
+  color:var(--clay-dark);background:radial-gradient(circle at 28% 20%,#fff0de,#ffcba7 55%,#e3976c);box-shadow:var(--clay-shadow)
+}
+.stApp:has(.crm-clay-v20) .crm-nav-title,.stApp:has(.crm-clay-v20) .crm-nav-brand-subtitle {color:#59382a!important}
+.stApp:has(.crm-clay-v20) [data-testid="stPageLink-NavLink"]{
+  color:var(--clay-dark)!important;border-radius:15px;transition:background-color .25s,box-shadow .32s cubic-bezier(.22,.8,.28,1.1);
+}
+.stApp:has(.crm-clay-v20) [data-testid="stPageLink-NavLink"]:hover{background:#fff9f3aa!important}
+.stApp:has(.crm-clay-v20) [data-testid="stPageLink-NavLink"][aria-current="page"],
+.stApp:has(.crm-clay-v20) [data-testid="stPageLink-NavLink"][data-active="true"]{
+  color:#592e1e!important;background:linear-gradient(#fffcfa,#f8e6dc)!important;box-shadow:var(--clay-shadow)!important;
+}
+.stApp:has(.crm-clay-v20) .st-key-crm-clay-dock{
+  position:fixed;width:max-content;max-width:calc(100vw - 30px);left:50%;bottom:32px;z-index:4;transform:translateX(-50%);
+  border-radius:40px;background:var(--clay-dock);box-shadow:0 10px 22px #713e2b36,inset 0 2px 2px #fff8;
+  padding:7px;backdrop-filter:blur(14px);overflow:visible
+}
+@supports selector(:has(*)) {
+  .stApp:has(.crm-clay-v20):has(:is([data-testid="stSidebar"][aria-expanded="true"],[data-testid="stSidebar"][data-collapsed="false"])) .st-key-crm-clay-dock{left:calc(50% + min(8.79vw,131px))}
+}
+.stApp:has(.crm-clay-v20) .st-key-crm-clay-dock [data-testid="stHorizontalBlock"]{display:flex!important;flex-flow:row nowrap!important;gap:4px}
+.stApp:has(.crm-clay-v20) .st-key-crm-clay-dock [data-testid="stColumn"]{flex:1 0 auto!important;min-width:0!important;width:auto!important}
+.stApp:has(.crm-clay-v20) .st-key-crm-clay-dock [data-testid="stElementContainer"]{width:auto!important}
+.stApp:has(.crm-clay-v20) .st-key-crm-clay-dock a{min-height:40px;padding:7px 12px!important;border-radius:25px;white-space:nowrap;}
+.stApp:has(.crm-clay-v20) .st-key-crm-clay-dock .st-key-crm-clay-add a{background:linear-gradient(#fff,#f8e7dd)!important;border-radius:50%;box-shadow:var(--clay-shadow)}
+.stApp:has(.crm-clay-v20) .crm-shell-header:not(.crm-clay-hero){background:none!important;box-shadow:none!important;backdrop-filter:none!important;border:none!important;padding:0!important}
+.stApp:has(.crm-clay-v20) .crm-shell-header .crm-title{color:var(--clay-dark)!important}
+.stApp:has(.crm-clay-v20) .crm-shell-header .crm-subtitle,
+.stApp:has(.crm-clay-v20) .crm-shell-header .crm-eyebrow {color:var(--clay-muted)!important}
+.stApp:has(.crm-clay-v20) .crm-clay-hero.crm-shell-header{
+  position:relative;isolation:isolate;display:flex;align-items:center;overflow:hidden;min-height:246px;
+  background:linear-gradient(120deg,#ffe4d0,#f5b991 80%)!important;border:0!important;
+  border-radius:24px!important;padding:22px 17% 28px 39%!important;
+  box-shadow:var(--clay-shadow)!important;backdrop-filter:none!important;
+}
+.stApp:has(.crm-clay-v20) .crm-clay-hero:before{content:"";position:absolute;inset:auto 0 0;height:12%;background:linear-gradient(#ffdec9,#f4b28a);z-index:-1}
+.stApp:has(.crm-clay-v20) .clay-art{position:absolute;width:100%;height:100%;inset:0;z-index:-1;pointer-events:none;}
+.stApp:has(.crm-clay-v20) :is(.crm-card,.crm-detail-card,[data-testid="stMetric"]) {
+  background:var(--clay-card)!important;border:1px solid var(--clay-edge)!important;border-radius:21px!important;
+  box-shadow:var(--clay-shadow)!important;backdrop-filter:none!important;color:var(--clay-dark)!important
+}
+.stApp:has(.crm-clay-v20) [data-testid="stMetric"]{padding:16px;transition:transform .2s}
+.stApp:has(.crm-clay-v20) [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [data-testid="stMetric"]) > [data-testid="stColumn"]:nth-child(4n+1) [data-testid="stMetric"]{background:#ffdfca!important;--delay:0ms}
+.stApp:has(.crm-clay-v20) [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [data-testid="stMetric"]) > [data-testid="stColumn"]:nth-child(4n+2) [data-testid="stMetric"]{background:#ffdcd6!important;--delay:50ms}
+.stApp:has(.crm-clay-v20) [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [data-testid="stMetric"]) > [data-testid="stColumn"]:nth-child(4n+3) [data-testid="stMetric"]{background:#ffebc7!important;--delay:100ms}
+.stApp:has(.crm-clay-v20) [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [data-testid="stMetric"]) > [data-testid="stColumn"]:nth-child(4n+4) [data-testid="stMetric"]{background:#dce9fa!important;--delay:150ms}
+.stApp:has(.crm-clay-v20) [data-testid="stMetricLabel"] p {color:var(--clay-muted)!important;white-space:normal}
+.stApp:has(.crm-clay-v20) :is(.crm-table,.crm-table-header,.crm-table-cell,.crm-table-row,.sales-summary-card,.sales-summary-row,.sales-sheet-grid,.sales-sheet-cell){color:var(--clay-dark)!important;border-color:var(--clay-edge)!important;}
+.stApp:has(.crm-clay-v20) :is(.crm-table-header,.sales-sheet-head,.sales-summary-total .sales-summary-label,.sales-summary-total .sales-summary-value){background:#f6c9ad!important;color:#492516!important;}
+.stApp:has(.crm-clay-v20) .sales-sheet-row-alt {background:#fff5ec!important}
+.stApp:has(.crm-clay-v20) .sales-sheet-row-highlight {background:#fff0c6!important}
+.stApp:has(.crm-clay-v20) .sales-summary-label{background:#ffe5ce!important}
+.stApp:has(.crm-clay-v20) .sales-sheet-grid{border-radius:16px!important;grid-auto-flow:row;overflow:auto;grid-template-columns:52px 84px 132px 120px minmax(240px,2fr) 96px 112px minmax(145px,1fr)!important}
+.stApp:has(.crm-clay-v20) :is(a,button):focus-visible{outline:3px solid var(--clay-focus)!important;outline-offset:2px;}
+.stApp:has(.crm-clay-v20) :is(.crm-shell-header,.crm-section-title){animation:clay-enter .3s ease-out}
+.stApp:has(.crm-clay-v20) [data-testid="stMetric"]{animation:clay-enter .4s var(--delay,0ms) backwards}
+.stApp:has(.crm-clay-v20) .clay-art .bob{animation:clay-bob 4s ease-in-out infinite}
+@media(hover:hover){.stApp:has(.crm-clay-v20) [data-testid="stMetric"]:hover{transform:translateY(-5px)!important}
+.stApp:has(.crm-clay-v20) .st-key-crm-clay-dock a:hover{transform:translateY(-3px)}
+.stApp:has(.crm-clay-v20) .st-key-crm-clay-dock a:active{transform:scale(.96)}}
+@keyframes clay-enter{from{opacity:0;transform:translateY(10px)}}
+@keyframes clay-bob{50%{transform:translateY(-6px)}}
+@media(max-width:1180px){.stApp:has(.crm-clay-v20) .crm-clay-hero.crm-shell-header{padding-left:37%!important}}
+@media(max-width:960px){
+  .stApp:has(.crm-clay-v20) .block-container{padding:18px 18px 110px}
+  .stApp:has(.crm-clay-v20) .crm-clay-hero.crm-shell-header{padding-right:12%!important}
+  .stApp:has(.crm-clay-v20) [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [data-testid="stMetric"]){flex-wrap:wrap!important}
+  .stApp:has(.crm-clay-v20) [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [data-testid="stMetric"]) > [data-testid="stColumn"]{flex:1 1 calc(50% - 1rem)!important;min-width:0!important}
+}
+@media(max-width:760px){
+  .stApp:has(.crm-clay-v20) [data-testid="stAppViewContainer"]{width:100%;}
+  .stApp:has(.crm-clay-v20) .block-container{padding:56px 14px calc(108px + env(safe-area-inset-bottom));border-radius:0;margin:0;}
+  .stApp:has(.crm-clay-v20) :is([data-testid="stSidebar"][aria-expanded="true"],[data-testid="stSidebar"][data-collapsed="false"]){margin:0;border-radius:0 25px 25px 0;min-height:100dvh;}
+  .stApp:has(.crm-clay-v20) .crm-clay-hero.crm-shell-header{padding:18px 12px 130px!important;justify-content:center;text-align:center}
+  .stApp:has(.crm-clay-v20) .clay-art{height:135px;inset:auto 0 0}
+  .stApp:has(.crm-clay-v20) .st-key-crm-clay-dock{left:50%!important;bottom:calc(12px + env(safe-area-inset-bottom));max-width:calc(100vw - 12px);padding:4px;}
+  .stApp:has(.crm-clay-v20) .st-key-crm-clay-dock a{font-size:12px;padding:5px 7px!important;min-height:44px;}
+  .stApp:has(.crm-clay-v20) .st-key-crm-clay-dock a p{font-size:12px}
+}
+@media(prefers-reduced-motion:reduce){.stApp:has(.crm-clay-v20) :is(.crm-shell-header,.crm-section-title,[data-testid="stMetric"],.clay-art .bob,.st-key-crm-clay-dock a){animation:none!important;transition:none!important}.stApp:has(.crm-clay-v20) :is([data-testid="stMetric"],.st-key-crm-clay-dock a):hover{transform:none!important}}
+/* Leave room for the two existing operational KPIs without truncating them. */
+.stApp:has(.crm-clay-v20) [data-testid="stMetricValue"] > div {
+  font-size:clamp(19px,2.1vw,31px)!important;line-height:1.25!important;white-space:normal!important;overflow-wrap:anywhere;text-overflow:clip!important
+}
+.stApp:has(.crm-clay-v20) [data-testid="stMetricLabel"] p {overflow-wrap:anywhere}
+.stApp:has(.crm-clay-v20) :is([data-testid="stSidebar"][data-collapsed="true"],[data-testid="stSidebar"][aria-expanded="false"]){
+  min-width:0!important;width:0!important;margin:0!important
+}
+@media(min-width:961px){
+  .stApp:has(.crm-clay-v20):has(.crm-dashboard-glass) [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"]:nth-child(6):last-child [data-testid="stMetric"]){
+    display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr))
+  }
+  .stApp:has(.crm-clay-v20):has(.crm-dashboard-glass) [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"]:nth-child(6):last-child [data-testid="stMetric"]) > [data-testid="stColumn"]{
+    width:auto!important;min-width:0!important
+  }
+  .stApp:has(.crm-clay-v20):has(.crm-dashboard-glass) [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"]:nth-child(6):last-child [data-testid="stMetric"]) > [data-testid="stColumn"]:nth-child(n+5){
+    grid-column:span 2
+  }
+}
+@media(max-width:760px){
+  .stApp:has(.crm-clay-v20) :is([data-testid="stSidebar"][aria-expanded="true"],[data-testid="stSidebar"][data-collapsed="false"]){
+    position:fixed!important;inset:0 auto 0 0;z-index:10;
+    width:min(245px,80vw)!important;min-width:min(245px,80vw)!important;height:100dvh;
+    box-shadow:0 0 0 100vw #3a241b55!important
+  }
+  .stApp:has(.crm-clay-v20) [data-testid="stMain"]{width:100%;flex:1 1 100%}
+}
