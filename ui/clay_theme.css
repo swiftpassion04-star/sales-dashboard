@@ -180,3 +180,17 @@
 .stApp:has(.crm-clay-v20) [data-testid="stCaptionContainer"] p{
   color:var(--clay-muted)!important
 }
+
+/* Decorative sun in the dashboard banner; keep the hover target stationary. */
+.stApp:has(.crm-clay-v20) .crm-clay-hero .clay-sun-art{
+  position:absolute;top:50%;right:2%;transform:translateY(-50%);
+  width:clamp(96px,15%,210px);height:auto;z-index:0;pointer-events:auto;
+}
+.clay-sun-art .clay-sun-cloud{opacity:1;transform:translate(0,0);transition:transform .46s ease,opacity .38s ease}
+@media(hover:hover) and (pointer:fine){
+  .clay-sun-art:hover .clay-sun-cloud{opacity:0;transform:translate(47px,8px)}
+}
+@media(max-width:760px){
+  .stApp:has(.crm-clay-v20) .crm-clay-hero .clay-sun-art{top:auto;bottom:13px;right:3%;transform:none;width:clamp(66px,17%,102px)}
+}
+@media(prefers-reduced-motion:reduce){.clay-sun-art .clay-sun-cloud{transition:none}}

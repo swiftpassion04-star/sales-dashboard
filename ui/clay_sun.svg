@@ -1,0 +1,21 @@
+<svg class="clay-sun-art" aria-hidden="true" focusable="false" viewBox="0 0 220 220" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <radialGradient id="clay-sun-gold" cx="32%" cy="24%" r="80%">
+      <stop stop-color="#ffdf64"/><stop offset=".58" stop-color="#ffbd38"/><stop offset="1" stop-color="#ec8d24"/>
+    </radialGradient>
+    <linearGradient id="clay-sun-cream" x2=".28" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#fffdf6"/><stop offset=".65" stop-color="#fff3e3"/><stop offset="1" stop-color="#efc5aa"/>
+    </linearGradient>
+    <filter id="clay-sun-shadow" x="-30%" y="-50%" width="160%" height="210%">
+      <feDropShadow dx="2" dy="6" stdDeviation="4" flood-color="#a55228" flood-opacity=".29"/>
+    </filter>
+  </defs>
+  <g fill="url(#clay-sun-gold)" filter="url(#clay-sun-shadow)">
+    <circle class="clay-sun-disc" cx="110" cy="110" r="52"/>
+    <path d="M110 22v21m44-9-10.5 18.2m42.7 13.8-18.2 10.5m30 33.5h-21m9.2 44-18.2-10.5m-13.8 42.7-10.5-18.2m-33.7 30v-21m-44 9.2 10.5-18.2m-42.7-13.8 18.2-10.5m-30-33.7h21m-9.2-44 18.2 10.5m13.8-42.7 10.5 18.2" fill="none" stroke="#ffb52f" stroke-width="10" stroke-linecap="round"/>
+  </g>
+  <g class="clay-sun-cloud">
+    <path fill="url(#clay-sun-cream)" filter="url(#clay-sun-shadow)" d="M62 124c3-14 16-23 30-21 6-20 24-32 44-31 23 1 40 15 45 36 18 1 31 14 31 31 0 19-15 31-34 31H76c-18 0-30-10-30-24 0-11 6-19 16-22Z"/>
+    <path fill="none" stroke="#fffdf6" stroke-opacity=".65" stroke-width="2" stroke-linecap="round" d="M99 107c5-13 14-21 25-24"/>
+  </g>
+</svg>
