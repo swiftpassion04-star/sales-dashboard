@@ -782,7 +782,7 @@ print("follow-up note/date/product picker behavioral checks OK")
 assert "def render_manual_order_entry(user: dict, is_editor: bool) -> None:" in manual_source
 assert "def _render_manual_order_entry(user: dict, is_editor: bool) -> None:" in manual_source
 entry_source = manual_source.split("def _render_manual_order_entry", 1)[1].split(
-    "@st.dialog(\"เพิ่มคำสั่งซื้อ\", width=\"large\")",
+    "def _dismiss_manual_order_dialog",
     1,
 )[0]
 assert '"+ เพิ่มคำสั่งซื้อ"' in entry_source  # + เพิ่มคำสั่งซื้อ
@@ -792,7 +792,7 @@ assert "st.rerun()" in entry_source
 assert 'if st.session_state.get("manual_order_dialog_open"):' in entry_source
 assert "render_manual_order_dialog(user, is_editor)" in entry_source
 
-assert '@st.dialog("เพิ่มคำสั่งซื้อ", width="large")' in manual_source
+assert '@st.dialog("เพิ่มคำสั่งซื้อ", width="large", on_dismiss=_dismiss_manual_order_dialog)' in manual_source
 assert "def render_manual_order_dialog(user: dict, is_editor: bool) -> None:" in manual_source
 assert "render_manual_order_form(user, is_editor)" in manual_source
 

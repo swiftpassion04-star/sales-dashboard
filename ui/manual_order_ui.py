@@ -54,7 +54,13 @@ def _render_manual_order_entry(user: dict, is_editor: bool) -> None:
         render_manual_order_dialog(user, is_editor)
 
 
-@st.dialog("เพิ่มคำสั่งซื้อ", width="large")
+def _dismiss_manual_order_dialog() -> None:
+    # Dismissing the dialog must also clear the server-side open flags.
+    st.session_state["manual_order_dialog_open"] = False
+    st.session_state["manual_product_selector_open"] = False
+
+
+@st.dialog("เพิ่มคำสั่งซื้อ", width="large", on_dismiss=_dismiss_manual_order_dialog)
 def render_manual_order_dialog(user: dict, is_editor: bool) -> None:
     with perf_trace("manual_order.dialog_render", role=user.get("role")):
         st.caption("พนักงานเพิ่มคำสั่งซื้อได้ทีละรายการ ส่วนการนำเข้า Excel ใช้ได้เฉพาะ EDITOR")
