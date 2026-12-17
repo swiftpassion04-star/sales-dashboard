@@ -10,14 +10,6 @@ PRODUCTS_PAGE = "pages/products.py"
 CUSTOMERS_PAGE = "pages/customers.py"
 LEGACY_FOLLOWUP_PAGE = "pages/followup.py"
 
-CLAY_DOCK_LINKS = (
-    ("Dashboard", "pages/dashboard.py"),
-    ("ตารางยอดขายรายวัน", "pages/daily_matrix.py"),
-    ("ค้นหาลูกค้า", CUSTOMERS_PAGE),
-    ("เพิ่มคำสั่งซื้อ", "pages/import_excel.py"),
-)
-
-
 # Canonical CRM routes. Legacy Thai-named pages remain in the repo for
 # compatibility, but the sidebar must only point to these English route files.
 NAV_GROUPS = [
@@ -97,14 +89,6 @@ def render_sidebar_nav(disabled: bool | None = None) -> None:
             else:
                 st.sidebar.page_link(page, label=label)
         st.sidebar.markdown('<div class="crm-nav-spacer"></div>', unsafe_allow_html=True)
-
-    # The dock reuses native Streamlit routes; no duplicate action handlers.
-    if not disabled:
-        with st.container(key="crm-clay-dock"):
-            columns = st.columns(len(CLAY_DOCK_LINKS))
-            for column, (text, target) in zip(columns, CLAY_DOCK_LINKS):
-                with column:
-                    st.page_link(target, label=text)
 
 
 def render_placeholder_page(title: str, description: str = "เตรียมพื้นที่สำหรับพัฒนาต่อ") -> None:
