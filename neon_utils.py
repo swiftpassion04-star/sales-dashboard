@@ -1311,6 +1311,8 @@ def _crm_order_customer_for_phone(cur, phone: str, actor: dict) -> dict:
     if not phone or not phone.isascii() or validate_phone_pair(phone, ""):
         return {}
 
+    actor_side = ownership_side_for_team(actor.get("team_code"))
+
     # The contact and latest owners come from one snapshot. Follow linked
     # numbers before checking ownership; an old row must not bypass a reassignment.
     cur.execute(
@@ -1318,6 +1320,7 @@ def _crm_order_customer_for_phone(cur, phone: str, actor: dict) -> dict:
         {_LINKED_PHONES_SQL},
         latest_owners as (
             select distinct on ({_ORDER_TEAM_SIDE_SQL})
+                {_ORDER_TEAM_SIDE_SQL} as side,
                 d.owner, d.staff_code, not ({_OWNER_IS_INACTIVE_SQL}) as owner_active
             from public.crm_data_imports d
             {_order_team_joins("d")}
@@ -1328,25 +1331,38 @@ def _crm_order_customer_for_phone(cur, phone: str, actor: dict) -> dict:
             order by {_ORDER_TEAM_SIDE_SQL}, {_current_customer_row_order("d")}
         )
         select d.id::text as id, d.customer_name, d.phone1, d.phone2, d.url,
+             {_ORDER_TEAM_SIDE_SQL} as contact_side,
              coalesce(nullif(to_jsonb(d)->>'address', ''),
                       nullif(d.raw_data->>'address', ''),
                       nullif(d.raw_data->>'ที่อยู่', ''), '') as address,
              (select jsonb_agg(latest_owners) from latest_owners) as owners
         from public.crm_data_imports d
+        {_order_team_joins("d")}
         where d.import_status = 'valid' and (d.phone1 = %s or d.phone2 = %s)
-        order by {_current_customer_row_order("d")}
+        order by ({_ORDER_TEAM_SIDE_SQL} = %s) desc, {_current_customer_row_order("d")}
         limit 1
         """,
-        [[phone], phone, phone],
+        [[phone], phone, phone, actor_side],
     )
     row = cur.fetchone() or {}
     owners = row.get("owners")
     if not owners:
         return {}
+    # CRM and Upsell are independently owned. Another side cannot veto use of
+    # this side's authorized contact, and its link/address must never be used.
+    local_owner = next((entry for entry in owners if entry.get("side") == actor_side), None)
+    if local_owner is not None:
+        if row.get("contact_side") != actor_side:
+            return {}
+        owners = [local_owner]
     for entry in owners:
         code, name = clean(entry.get("staff_code")), clean(entry.get("owner"))
         if not entry.get("owner_active") or not (code or name):
             continue
+        if local_owner is None:
+            # With no record on this side, only a genuinely unassigned contact
+            # can be used as the starting point for a new order.
+            return {}
         if code and _normalize_owner_compare(code) == _normalize_owner_compare(actor["staff_code"]):
             continue
         if not code and name and _legacy_owner_matches_employee(cur, name, actor["staff_code"]):
