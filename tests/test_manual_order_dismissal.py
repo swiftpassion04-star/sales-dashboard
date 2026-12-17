@@ -26,6 +26,7 @@ def test_dismissed_manual_order_stays_closed_on_next_page_run():
         session_state=state,
         dialog=dialog,
         container=lambda **kwargs: nullcontext(),
+        columns=lambda _: (nullcontext(), nullcontext()),
         caption=lambda _: None,
         markdown=lambda _: None,
         button=lambda *args, **kwargs: False,

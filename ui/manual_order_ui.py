@@ -47,11 +47,25 @@ def _render_manual_order_entry(user: dict, is_editor: bool) -> None:
     with st.container(border=True):
         st.markdown("#### เพิ่มคำสั่งซื้อ")
         st.caption("สร้างคำสั่งซื้อใหม่และเพิ่มรายการสินค้า")
-        if st.button("+ เพิ่มคำสั่งซื้อ", type="primary", key="manual_order_open_dialog_button"):
-            st.session_state["manual_order_dialog_open"] = True
-            st.rerun()
+        regular, crm = st.columns(2)
+        with regular:
+            if st.button("+ เพิ่มคำสั่งซื้อ", type="primary", key="manual_order_open_dialog_button"):
+                st.session_state["crm_manual_order_dialog_open"] = False
+                st.session_state["manual_order_dialog_open"] = True
+                st.rerun()
+        with crm:
+            if st.button("+ เพิ่มคำสั่งซื้อ CRM", key="crm_manual_order_open_button"):
+                from ui.crm_manual_order_ui import close_crm_order
+
+                close_crm_order()
+                _dismiss_manual_order_dialog()
+                st.session_state["crm_manual_order_dialog_open"] = True
     if st.session_state.get("manual_order_dialog_open"):
         render_manual_order_dialog(user, is_editor)
+    elif st.session_state.get("crm_manual_order_dialog_open"):
+        from ui.crm_manual_order_ui import render_crm_manual_order_dialog
+
+        render_crm_manual_order_dialog(user)
 
 
 def _dismiss_manual_order_dialog() -> None:

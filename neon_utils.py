@@ -1292,7 +1292,96 @@ def format_duplicate_phone_lock_error(duplicate: dict | None) -> str:
     return f"{CRM_TEAM_DUPLICATE_PHONE_LOCK_MESSAGE} ({' / '.join(details)})"
 
 
-def upsert_manual_order_items(payload: dict, items: list[dict]) -> dict:
+CRM_ORDER_CUSTOMER_FIELDS = ("customer_name", "phone1", "phone2", "url", "address")
+
+
+def _crm_order_actor_is_eligible(actor: dict) -> bool:
+    from permissions import can_add_manual_order
+
+    return (
+        can_add_manual_order(actor)
+        and bool(clean(actor.get("staff_code")))
+        and bool(clean(actor.get("owner")))
+    )
+
+
+def _crm_order_customer_for_phone(cur, phone: str, actor: dict) -> dict:
+    if not _crm_order_actor_is_eligible(actor):
+        return {}
+    if not phone or not phone.isascii() or validate_phone_pair(phone, ""):
+        return {}
+
+    # The contact and latest owners come from one snapshot. Follow linked
+    # numbers before checking ownership; an old row must not bypass a reassignment.
+    cur.execute(
+        f"""
+        {_LINKED_PHONES_SQL},
+        latest_owners as (
+            select distinct on ({_ORDER_TEAM_SIDE_SQL})
+                d.owner, d.staff_code, not ({_OWNER_IS_INACTIVE_SQL}) as owner_active
+            from public.crm_data_imports d
+            {_order_team_joins("d")}
+            {_owner_activity_joins("d")}
+            where d.import_status = 'valid'
+              and (d.phone1 in (select phone from linked_phones)
+                or d.phone2 in (select phone from linked_phones))
+            order by {_ORDER_TEAM_SIDE_SQL}, {_current_customer_row_order("d")}
+        )
+        select d.id::text as id, d.customer_name, d.phone1, d.phone2, d.url,
+             coalesce(nullif(to_jsonb(d)->>'address', ''),
+                      nullif(d.raw_data->>'address', ''),
+                      nullif(d.raw_data->>'ที่อยู่', ''), '') as address,
+             (select jsonb_agg(latest_owners) from latest_owners) as owners
+        from public.crm_data_imports d
+        where d.import_status = 'valid' and (d.phone1 = %s or d.phone2 = %s)
+        order by {_current_customer_row_order("d")}
+        limit 1
+        """,
+        [[phone], phone, phone],
+    )
+    row = cur.fetchone() or {}
+    owners = row.get("owners")
+    if not owners:
+        return {}
+    for entry in owners:
+        code, name = clean(entry.get("staff_code")), clean(entry.get("owner"))
+        if not entry.get("owner_active") or not (code or name):
+            continue
+        if code and _normalize_owner_compare(code) == _normalize_owner_compare(actor["staff_code"]):
+            continue
+        if not code and name and _legacy_owner_matches_employee(cur, name, actor["staff_code"]):
+            continue
+        return {}
+
+    if not clean(row.get("customer_name")) or validate_phone_pair(row.get("phone1"), row.get("phone2")):
+        return {}
+    return {field: clean(row.get(field)) for field in ("id", *CRM_ORDER_CUSTOMER_FIELDS)}
+
+
+def lookup_crm_order_customer(phone: str, user: dict) -> dict:
+    from permissions import can_add_manual_order
+
+    phone = normalize_phone(phone)
+    email = clean((user or {}).get("email"))
+    if not email or not can_add_manual_order(user) or not phone.isascii() or validate_phone_pair(phone, ""):
+        return {}
+    # Do not cache contact data, and do not perform lookups until explicitly requested.
+    with neon_connection() as conn:
+        with conn.cursor() as cur:
+            actor = _order_actor(cur, email)
+            return _crm_order_customer_for_phone(cur, phone, actor)
+
+
+
+class CRMOrderCustomerUnavailable(ValueError):
+    """A CRM order must use a current, visible, unchanged contact."""
+
+
+class CRMOrderNumberExists(ValueError):
+    """Do not overwrite an existing order from the add CRM order form."""
+
+
+def upsert_manual_order_items(payload: dict, items: list[dict], *, crm_customer: dict | None = None) -> dict:
     ensure_crm_data_imports_schema()
     order_id = clean(payload.get("order_id"))
     customer_name = clean(payload.get("customer_name"))
@@ -1343,10 +1432,12 @@ def upsert_manual_order_items(payload: dict, items: list[dict]) -> dict:
     if errors:
         raise ValueError("; ".join(errors))
 
-    lock_result = check_crm_team_duplicate_phone_lock(uploaded_by or updated_by, phone1, phone2, owner, staff_code)
-    if not lock_result.get("allowed", True):
-        raise ValueError(format_duplicate_phone_lock_error(lock_result.get("duplicate")))
-    duplicate_lock_warning = clean(lock_result.get("warning"))
+    duplicate_lock_warning = ""
+    if crm_customer is None:
+        lock_result = check_crm_team_duplicate_phone_lock(uploaded_by or updated_by, phone1, phone2, owner, staff_code)
+        if not lock_result.get("allowed", True):
+            raise ValueError(format_duplicate_phone_lock_error(lock_result.get("duplicate")))
+        duplicate_lock_warning = clean(lock_result.get("warning"))
 
     import_columns, order_tables = _manual_order_schema_capabilities()
     has_quantity = "quantity" in import_columns
@@ -1392,6 +1483,24 @@ def upsert_manual_order_items(payload: dict, items: list[dict]) -> dict:
                     [linked_phones, linked_phones],
                 )
                 locked_rows = cur.fetchall()
+                if crm_customer is not None:
+                    lookup_phone = clean(crm_customer.get("lookup_phone"))
+                    if (
+                        not _crm_order_actor_is_eligible(actor)
+                        or lookup_phone not in phones
+                        or _normalize_owner_compare(actor.get("staff_code")) != _normalize_owner_compare(staff_code)
+                        or clean(actor.get("owner")) != owner
+                    ):
+                        raise CRMOrderCustomerUnavailable()
+                    current = _crm_order_customer_for_phone(cur, lookup_phone, actor)
+                    if (
+                        not current
+                        or current["id"] != clean(crm_customer.get("id"))
+                        or any(current[key] != clean(payload.get(key)) for key in CRM_ORDER_CUSTOMER_FIELDS)
+                    ):
+                        raise CRMOrderCustomerUnavailable()
+                    if any(clean(r["order_id"]) == order_id for r in locked_rows):
+                        raise CRMOrderNumberExists()
                 if any(clean(r["order_id"]) == order_id and r["side"] != actor_side for r in locked_rows):
                     raise ValueError("เลขคำสั่งซื้อนี้อยู่กับลูกค้าฝั่งอีกทีม กรุณาใช้เลขคำสั่งซื้อใหม่")
                 if not can_manage_all(actor) and (
@@ -1408,9 +1517,11 @@ def upsert_manual_order_items(payload: dict, items: list[dict]) -> dict:
                             phone, "", target_name, staff_code, connection=conn,
                         )
                         if conflict:
+                            if crm_customer is not None:
+                                raise CRMOrderCustomerUnavailable()
                             raise ValueError(format_duplicate_phone_lock_error(conflict))
 
-                force = force_owner_update and can_manage_all(actor)
+                force = crm_customer is None and force_owner_update and can_manage_all(actor)
                 crm = actor_side == OWNERSHIP_SIDE_CRM
                 if locked_rows and (force or (crm and any(r["available"] and r["side"] == actor_side for r in locked_rows))):
                     # Keep an editor's direct-phone assignment; additionally bind
