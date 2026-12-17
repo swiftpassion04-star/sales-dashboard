@@ -115,7 +115,7 @@ def main() -> None:
     with st.spinner("กำลังโหลดข้อมูลลูกค้า..."):
         with perf_trace(
             "customers.fetch_page",
-            action="search" if filters.get("keyword") else "list",
+            action="search" if any(neon.clean(filters.get(key)) for key in neon.CUSTOMER_SEARCH_FIELDS) else "list",
             role=user.get("role"),
             page=page,
             page_size=page_size,
@@ -146,14 +146,17 @@ def render_filters(user: dict) -> dict[str, str]:
     except Exception:
         options = {"owners": []}
     with st.form("customer_filters"):
-        col1, col2 = st.columns([1, 2])
+        col1, col2, col3, col4 = st.columns([1, 1, 1, 1.3])
         staff_options = list(dict.fromkeys([ALL, UNASSIGNED_OWNER_LABEL, *options.get("owners", [])]))
         staff = col1.selectbox("ผู้ดูแล", staff_options)
-        keyword = col2.text_input("ค้นหา", placeholder="ชื่อ / เบอร์ / รหัสไปรษณีย์ / เลขคำสั่งซื้อ")
+        phone = col2.text_input("ค้นหาเบอร์โทร", placeholder="เบอร์เต็ม (หลักหรือสำรอง)", key="customer_search_phone")
+        order = col3.text_input("ค้นหาเลขคำสั่งซื้อ", placeholder="เลขเต็ม", key="customer_search_order")
+        name = col4.text_input("ค้นหาชื่อ", placeholder="ชื่อหรือนามสกุลลูกค้า", key="customer_search_name")
+        partial_ids = st.checkbox("ค้นหาเบอร์หรือเลขคำสั่งซื้อแบบบางส่วน", value=False, key="customer_search_partial_ids")
         submitted = st.form_submit_button("ค้นหา", use_container_width=True)
     if submitted:
         st.session_state.customers_page = 1
-    return {"staff": staff, "keyword": keyword}
+    return {"staff": staff, "search_phone": phone, "search_order": order, "search_name": name, "search_partial_ids": "1" if partial_ids else ""}
 
 
 def render_export_panel(filters: dict[str, str], user: dict) -> None:

@@ -65,8 +65,7 @@ def test_state_is_rechecked_after_acquiring_phone_locks_before_an_order_is_writt
     actor = {"owner": "A", "staff_code": "A", "role": "พนักงาน", "team_code": "CRM_TEAM"}
     phone = "0810000001"
     with patch.object(neon, "ensure_crm_data_imports_schema"), \
-         patch.object(neon, "neon_column_exists", return_value=False), \
-         patch.object(neon, "neon_table_exists", return_value=False), \
+         patch.object(neon, "_manual_order_schema_capabilities", return_value=(frozenset(), frozenset())), \
          patch.object(neon, "neon_connection", return_value=_using_cursor(Connection())), \
          patch.object(neon, "check_crm_team_duplicate_phone_lock", return_value={"allowed": True, "team_code": "CRM_TEAM"}), \
          patch.object(neon, "_lock_owner_phones", side_effect=lambda cur, phones: events.append("lock") or [phone]), \

@@ -502,6 +502,31 @@ def neon_column_exists(table_name: str, column_name: str) -> bool:
             return bool(row.get("exists")) if row else False
 
 
+@st.cache_data(ttl=300, show_spinner=False)
+def _manual_order_schema_capabilities() -> tuple[frozenset[str], frozenset[str]]:
+    """Read optional column/table availability in one database round trip."""
+    with neon_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                select array(
+                    select column_name::text
+                    from information_schema.columns
+                    where table_schema = 'public' and table_name = 'crm_data_imports'
+                      and column_name in ('quantity', 'amount', 'sale_type', 'address')
+                ) as import_columns,
+                array(
+                    select table_name::text
+                    from information_schema.tables
+                    where table_schema = 'public'
+                      and table_name in ('crm_orders', 'crm_order_items')
+                ) as order_tables
+                """
+            )
+            row = cur.fetchone() or {}
+            return frozenset(row.get("import_columns") or ()), frozenset(row.get("order_tables") or ())
+
+
 def build_record_from_mapping(
     row: dict,
     mapping: dict[str, str],
@@ -1323,12 +1348,13 @@ def upsert_manual_order_items(payload: dict, items: list[dict]) -> dict:
         raise ValueError(format_duplicate_phone_lock_error(lock_result.get("duplicate")))
     duplicate_lock_warning = clean(lock_result.get("warning"))
 
-    has_quantity = neon_column_exists("crm_data_imports", "quantity")
-    has_amount = neon_column_exists("crm_data_imports", "amount")
-    has_sale_type = neon_column_exists("crm_data_imports", "sale_type")
-    has_address = neon_column_exists("crm_data_imports", "address")
-    has_orders = neon_table_exists("crm_orders")
-    has_order_items = neon_table_exists("crm_order_items")
+    import_columns, order_tables = _manual_order_schema_capabilities()
+    has_quantity = "quantity" in import_columns
+    has_amount = "amount" in import_columns
+    has_sale_type = "sale_type" in import_columns
+    has_address = "address" in import_columns
+    has_orders = "crm_orders" in order_tables
+    has_order_items = "crm_order_items" in order_tables
     phones = [phone for phone in (phone1, phone2) if phone]
     actions = {"inserted": 0, "updated": 0}
     record_ids: list[str] = []
@@ -1916,14 +1942,14 @@ def fetch_customer_page(
     # license to resurrect an older order which happened to have this owner.
     staff = clean(filters.get("staff"))
     owner_clause, owner_args = _customer_owner_filter("ranked.active_owner", staff)
-    search = clean(filters.get("keyword"))
+    predicate, search_args = _customer_search_filter("keyed", filters)
     row_filters = {**filters, "staff": ""}
     match_column = ""
-    if owner_clause and search:
+    if owner_clause and predicate:
         # Match a historic SKU/backup phone, but test ownership on the current
         # row of that side. The count and the displayed page must agree.
-        row_filters["keyword"] = ""
-        predicate, search_args = _customer_keyword_filter("keyed", search)
+        for key in (*CUSTOMER_SEARCH_FIELDS, "keyword"):
+            row_filters.pop(key, None)
         match_column = f", bool_or({predicate}) over (partition by customer_groups.group_key, keyed.team_side) as matches_search"
         owner_clause += " and ranked.matches_search"
     else:
@@ -2411,6 +2437,44 @@ def _customer_keyword_filter(alias: str, keyword: str) -> tuple[str, list]:
     return "(" + " or ".join(f"{alias}.{field} ilike %s" for field in fields) + ")", [f"%{keyword}%"] * len(fields)
 
 
+CUSTOMER_SEARCH_FIELDS = {
+    "search_phone": ("phone1", "phone2"),
+    "search_order": ("order_id", "raw_data->>'เลขคำสั่งซื้อ'"),
+    "search_name": ("customer_name",),
+}
+
+
+def _customer_search_filter(alias: str, filters: dict[str, str]) -> tuple[str, list]:
+    # Phone and order IDs use exact predicates for indexed lookup; explicitly
+    # opting into fragments preserves legacy partial ID searches.
+    partial_ids = filters.get("search_partial_ids") == "1"
+    keyword = clean(filters.get("keyword"))
+    clauses, params = [], []
+    if keyword:
+        clause, args = _customer_keyword_filter(alias, keyword)
+        clauses.append(clause)
+        params.extend(args)
+    for key, fields in CUSTOMER_SEARCH_FIELDS.items():
+        value = clean(filters.get(key))
+        if not value:
+            continue
+        if key == "search_phone" and not partial_ids:
+            value = value.translate(str.maketrans("", "", " -()."))
+        if not value:
+            continue
+        if key == "search_name" or partial_ids:
+            clauses.append("(" + " or ".join(f"{alias}.{field} ilike %s" for field in fields) + ")")
+            params.extend([f"%{value}%"] * len(fields))
+        elif key == "search_order":
+            # Case-insensitive order IDs, retaining historical import aliases.
+            clauses.append("(" + " or ".join(f"lower({alias}.{field}) = lower(%s)" for field in fields) + ")")
+            params.extend([value] * len(fields))
+        else:
+            clauses.append("(" + " or ".join(f"{alias}.{field} = %s" for field in fields) + ")")
+            params.extend([value] * len(fields))
+    return " and ".join(clauses), params
+
+
 def build_customer_where(
     filters: dict[str, str],
     user: dict | None = None,
@@ -2423,13 +2487,12 @@ def build_customer_where(
         if scope_clause:
             clauses.append(scope_clause)
             params.extend(scope_params)
-    keyword = clean(filters.get("keyword"))
+    keyword_clause, keyword_args = _customer_search_filter("d", filters)
     owner_clause, owner_args = _customer_owner_filter(_active_owner_sql("d.owner"), clean(filters.get("staff")))
     if owner_clause:
         clauses.append(owner_clause)
         params.extend(owner_args)
-    if keyword:
-        keyword_clause, keyword_args = _customer_keyword_filter("d", keyword)
+    if keyword_clause:
         clauses.append(keyword_clause)
         params.extend(keyword_args)
     return "where " + " and ".join(clauses), params

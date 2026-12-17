@@ -20,7 +20,7 @@ assert neon.should_enforce_duplicate_phone_lock("OTHER_TEAM") is False
 original_fetch_team = neon.fetch_current_user_team_code
 original_find_duplicate = neon.find_duplicate_valid_order_by_phones
 original_ensure_schema = neon.ensure_crm_data_imports_schema
-original_column_exists = neon.neon_column_exists
+original_schema_capabilities = neon._manual_order_schema_capabilities
 original_table_exists = neon.neon_table_exists
 
 
@@ -144,7 +144,7 @@ try:
 
     neon.find_duplicate_valid_order_by_phones = lambda phone1, phone2, owner=None, staff_code=None: duplicate_row()
     neon.ensure_crm_data_imports_schema = lambda: None
-    neon.neon_column_exists = lambda table, column: (_ for _ in ()).throw(
+    neon._manual_order_schema_capabilities = lambda: (_ for _ in ()).throw(
         AssertionError("save-layer block should happen before column checks")
     )
     try:
@@ -169,7 +169,7 @@ finally:
     neon.fetch_current_user_team_code = original_fetch_team
     neon.find_duplicate_valid_order_by_phones = original_find_duplicate
     neon.ensure_crm_data_imports_schema = original_ensure_schema
-    neon.neon_column_exists = original_column_exists
+    neon._manual_order_schema_capabilities = original_schema_capabilities
     neon.neon_table_exists = original_table_exists
 
 
@@ -530,12 +530,12 @@ assert popup_blocked == crm_current_row
 
 
 # 3. central save layer: a reassigned customer must get past the lock and reach the
-# write path, proven by the column probe that runs immediately after the lock.
+# write path, proven by the schema probe that runs immediately after the lock.
 class ReachedSaveLayer(Exception):
     pass
 
 
-def reached_save_layer(_table, _column):
+def reached_save_layer():
     raise ReachedSaveLayer()
 
 
@@ -544,7 +544,7 @@ try:
     neon.fetch_current_user_team_code = lambda email: "CRM_TEAM"
     neon.ensure_crm_data_imports_schema = lambda: None
     neon.neon_connection = lambda: fake_neon_connection_for(save_layer_connection)
-    neon.neon_column_exists = reached_save_layer
+    neon._manual_order_schema_capabilities = reached_save_layer
     try:
         neon.upsert_manual_order_items(
             {
@@ -565,7 +565,7 @@ try:
         raise AssertionError("a reassigned customer must reach the save layer")
 finally:
     neon.fetch_current_user_team_code = original_fetch_team
-    neon.neon_column_exists = original_column_exists
+    neon._manual_order_schema_capabilities = original_schema_capabilities
     neon.neon_connection = original_connection
     neon.ensure_crm_data_imports_schema = original_ensure_schema
 
