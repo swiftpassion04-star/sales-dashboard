@@ -163,7 +163,7 @@ def inject_login_css() -> None:
     st.markdown(
         """
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Mitr:wght@500&display=swap');
 /* The login screen renders before crm_theme.inject_saas_theme() ever runs,
    so it used to inherit Streamlit's default stack -- which has no Thai
    glyphs, and every Thai label came out as tofu boxes. The local fallbacks
@@ -187,7 +187,7 @@ body,
 .stApp h3,
 [class^="crm-login-"],
 [class*=" crm-login-"] {
-  font-family:"Noto Sans Thai","Leelawadee UI",Tahoma,"Segoe UI",sans-serif !important;
+  font-family:"IBM Plex Sans Thai","Leelawadee UI",Tahoma,"Segoe UI",sans-serif !important;
 }
 .stApp,
 [data-testid="stAppViewContainer"],
@@ -229,9 +229,10 @@ body,
   box-shadow:0 12px 24px rgba(249,115,22,.18);
 }
 .crm-login-title {
+  font-family:"Mitr","IBM Plex Sans Thai","Leelawadee UI",Tahoma,sans-serif !important;
   font-size:28px;
   line-height:1.05;
-  font-weight:800;
+  font-weight:500;
   letter-spacing:0;
   color:#1F2937;
 }

@@ -9,8 +9,12 @@ def inject_saas_theme() -> None:
     st.markdown(
         """
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Mitr:wght@400;500;600&family=Nunito:wght@600;700;800&display=swap');
 :root {
+  /* fonts set A (17/12/2569): body IBM Plex Sans Thai, headings Mitr, numbers Nunito */
+  --crm-font-body:"IBM Plex Sans Thai","Leelawadee UI",Tahoma,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  --crm-font-head:"Mitr",var(--crm-font-body);
+  --crm-font-num:"Nunito",var(--crm-font-body);
   --crm-primary:#FF5000;
   --crm-primary-hover:#E85D04;
   --crm-primary-press:#C94A00;
@@ -73,7 +77,7 @@ def inject_saas_theme() -> None:
   --crm-ease-glass:cubic-bezier(.4,0,.2,1);
 }
 html, body, [class*="css"], .stApp {
-  font-family:"Noto Sans Thai",system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif !important;
+  font-family:var(--crm-font-body) !important;
   font-size:15px;
 }
 .stApp {
@@ -118,27 +122,27 @@ html, body, [class*="css"], .stApp {
 }
 .crm-title,
 h1 {
-  font-family:"Noto Sans Thai",system-ui,sans-serif !important;
+  font-family:var(--crm-font-head) !important;
   color:var(--crm-text) !important;
   font-size:28px !important;
   line-height:1.22 !important;
-  font-weight:800 !important;
+  font-weight:500 !important;
   letter-spacing:0 !important;
   margin:0 !important;
 }
 h2 {
-  font-family:"Noto Sans Thai",system-ui,sans-serif !important;
+  font-family:var(--crm-font-head) !important;
   color:var(--crm-text) !important;
   font-size:22px !important;
   line-height:1.3 !important;
-  font-weight:750 !important;
+  font-weight:500 !important;
 }
 h3 {
-  font-family:"Noto Sans Thai",system-ui,sans-serif !important;
+  font-family:var(--crm-font-head) !important;
   color:var(--crm-text) !important;
   font-size:17px !important;
   line-height:1.35 !important;
-  font-weight:750 !important;
+  font-weight:500 !important;
 }
 .crm-subtitle {
   color:var(--crm-muted);
@@ -154,9 +158,9 @@ h3 {
 }
 .crm-section-title {
   color:var(--crm-text);
-  font-family:"Noto Sans Thai",system-ui,sans-serif;
+  font-family:var(--crm-font-head);
   font-size:17px;
-  font-weight:800;
+  font-weight:500;
   margin:20px 0 12px;
 }
 .crm-nav-brand {
@@ -165,9 +169,9 @@ h3 {
   border-bottom:1px solid var(--crm-border);
 }
 .crm-nav-brand-title {
-  font-family:"Noto Sans Thai",system-ui,sans-serif;
+  font-family:var(--crm-font-head);
   font-size:18px;
-  font-weight:800;
+  font-weight:500;
   color:var(--crm-text);
 }
 .crm-nav-brand-subtitle {
@@ -264,8 +268,9 @@ p, label, span, small, div[data-testid="stMarkdownContainer"] {
 }
 [data-testid="stMetricValue"] {
   color:var(--crm-text) !important;
-  font-family:"Noto Sans Thai",system-ui,sans-serif !important;
+  font-family:var(--crm-font-num) !important;
   font-weight:800 !important;
+  font-variant-numeric:tabular-nums;
 }
 div[data-baseweb="input"] > div,
 div[data-baseweb="select"] > div,
