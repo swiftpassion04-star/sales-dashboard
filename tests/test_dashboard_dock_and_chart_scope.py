@@ -5,26 +5,27 @@ from unittest.mock import patch
 
 import neon_utils
 from crm_data import dashboard
-from nav_utils import CLAY_DOCK_LINKS, NAV_GROUPS
+from nav_utils import NAV_GROUPS
 from test_dashboard_full_totals import Connection, Cursor
 
 
-def test_exact_dock_links_resolve_to_existing_canonical_pages():
+def test_sidebar_links_resolve_to_existing_pages():
     root = Path(__file__).resolve().parents[1]
-    assert CLAY_DOCK_LINKS == (
-        ("Dashboard", "pages/dashboard.py"),
-        ("ตารางยอดขายรายวัน", "pages/daily_matrix.py"),
-        ("ค้นหาลูกค้า", "pages/customers.py"),
-        ("เพิ่มคำสั่งซื้อ", "pages/import_excel.py"),
-    )
     sidebar_targets = {page for _, links in NAV_GROUPS for _, page in links}
-    for _, page in CLAY_DOCK_LINKS:
-        assert page in sidebar_targets and (root / page).is_file()
+    # The floating dock is gone, so the sidebar is the only way to these pages.
+    assert {
+        "pages/dashboard.py",
+        "pages/daily_matrix.py",
+        "pages/customers.py",
+        "pages/import_excel.py",
+    } <= sidebar_targets
+    for page in sidebar_targets:
+        assert (root / page).is_file(), page
 
 
 def test_dashboard_uses_table_only_without_chart_calls():
     root = Path(__file__).resolve().parents[1]
-    nodes = ast.walk(ast.parse((root / "pages/dashboard.py").read_text()))
+    nodes = ast.walk(ast.parse((root / "pages/dashboard.py").read_text(encoding="utf-8")))
     calls = [x for x in nodes if isinstance(x, ast.Call)]
     report = [c for c in calls if isinstance(c.func, ast.Name) and c.func.id == "fetch_sales_report"]
     assert len(report) == 1
