@@ -44,6 +44,7 @@ from ui.perf import perf_trace
 
 PAGE_SIZE_OPTIONS = [10, 25, 50, 100, 500, 1000]
 CUSTOMER_HISTORY_DISPLAY_LIMIT = 100
+ORDER_HISTORY_HEADERS = ["เลขออเดอร์", "วันที่", "สินค้า", "จำนวน", "ยอดขาย", "ขนส่ง", "เลขพัสดุ", "URL"]
 OWNER_ASSIGNMENT_FOLLOWUP_FILTER_RESET_KEYS = (
     "followup_filter_priority",
     "followup_filter_lead_status",
@@ -292,6 +293,25 @@ def team_side_label(value) -> str:
     return TEAM_SIDE_LABELS.get(clean(value), "-")
 
 
+CUSTOMER_TABLE_COLUMNS = [0.9, 1.5, 1, 2.1, 1.6, 1.3, 1, 0.7]
+# Not "-": st.write() reads a lone hyphen as Markdown and draws a bullet.
+EMPTY_CELL = "–"
+# Same wording as Customer 360. 0-3 and RESET stay as they are because they
+# match the choices in the "ติดตาม" dropdown.
+FOLLOW_STATUS_LABELS = {
+    "scheduled": "นัดติดตาม",
+    "done": "ติดตามแล้ว",
+    "missed": "เลยกำหนด",
+}
+
+
+def follow_status_html(value: object) -> str:
+    marker = follow_marker_display(value)
+    if marker == "0":
+        return '<span class="crm-muted">0</span>'
+    return badge(FOLLOW_STATUS_LABELS.get(marker, marker), "red" if marker == "missed" else "yellow")
+
+
 def render_customer_table(rows: list[dict], user: dict) -> None:
     can_assign_owner = can_assign_customer_owner(user)
     owner_options = []
@@ -303,34 +323,38 @@ def render_customer_table(rows: list[dict], user: dict) -> None:
             owner_options = []
             owner_name_to_staff_code = {}
     selected_id = clean(st.session_state.get("customers_selected_id"))
-    st.markdown('<div class="crm-table-header-soft">', unsafe_allow_html=True)
-    header_cols = st.columns([0.75, 1.35, 1, 1.35, 1, 0.9, 1, 0.8])
-    for col, label in zip(header_cols, ["ประวัติ", "ชื่อลูกค้า", "เบอร์โทร", "สินค้า", "ผู้ดูแล", "ทีม", "ติดตาม", "URL"]):
-        col.markdown(f"**{label}**")
-    st.markdown("</div>", unsafe_allow_html=True)
-    for row in rows:
-        record_id = clean(row.get("id"))
-        url = clean(row.get("product_url"))
-        cols = st.columns([0.75, 1.35, 1, 1.35, 1, 0.9, 1, 0.8])
-        cols[0].button(
-            "ดูประวัติ",
-            key=f"open_customer_history_{record_id}",
-            use_container_width=False,
-            on_click=select_customer_row,
-            args=(record_id,),
-        )
-        cols[1].write(clean(row.get("customer")) or "-")
-        cols[2].write(clean(row.get("phone1")) or clean(row.get("phone2")) or "-")
-        cols[3].write(clean(row.get("product_name")) or "-")
-        cols[4].write(clean(row.get("sales_staff")) or UNASSIGNED_OWNER_LABEL)
-        cols[5].write(team_side_label(row.get("team_side")))
-        cols[6].write(follow_marker_display(row.get("followup_status")))
-        if url:
-            cols[7].markdown(f"[เปิดลิงก์]({url})")
-        else:
-            cols[7].write("-")
-        if selected_id == record_id:
-            render_customer_detail(row, owner_options, owner_name_to_staff_code, user, can_assign_owner)
+    # Styled in ui/clay_theme.css through these container keys. A <div> opened in
+    # one st.markdown() and closed in another never wraps the widgets between.
+    with st.container(key="customers_table"):
+        header_cols = st.columns(CUSTOMER_TABLE_COLUMNS)
+        for col, label in zip(header_cols, ["ประวัติ", "ชื่อลูกค้า", "เบอร์โทร", "สินค้า", "ผู้ดูแล", "ทีม", "ติดตาม", "URL"]):
+            col.markdown(f"**{label}**")
+        for row in rows:
+            record_id = clean(row.get("id"))
+            is_selected = selected_id == record_id
+            url = clean(row.get("product_url"))
+            side = clean(row.get("team_side"))
+            cols = st.columns(CUSTOMER_TABLE_COLUMNS)
+            cols[0].button(
+                "ดูประวัติ",
+                key=f"open_customer_history_{record_id}",
+                use_container_width=False,
+                on_click=select_customer_row,
+                args=(record_id,),
+            )
+            cols[1].write(clean(row.get("customer")) or EMPTY_CELL)
+            cols[2].write(clean(row.get("phone1")) or clean(row.get("phone2")) or EMPTY_CELL)
+            cols[3].write(clean(row.get("product_name")) or EMPTY_CELL)
+            cols[4].write(clean(row.get("sales_staff")) or UNASSIGNED_OWNER_LABEL)
+            cols[5].markdown(
+                badge(team_side_label(row.get("team_side")), "blue" if side == neon.OWNERSHIP_SIDE_CRM else "gray"),
+                unsafe_allow_html=True,
+            )
+            cols[6].markdown(follow_status_html(row.get("followup_status")), unsafe_allow_html=True)
+            cols[7].markdown(f"[เปิดลิงก์]({url})" if url else EMPTY_CELL)
+            if is_selected:
+                with st.container(key="customer_detail"):
+                    render_customer_detail(row, owner_options, owner_name_to_staff_code, user, can_assign_owner)
 
 
 def select_customer_row(next_id: str) -> None:
@@ -345,7 +369,6 @@ def render_customer_detail(
     user: dict,
     can_assign_owner: bool,
 ) -> None:
-    st.markdown('<div class="crm-detail-card">', unsafe_allow_html=True)
     top_left, top_right = st.columns([1.4, 1])
     with top_left:
         st.markdown(f"### {html.escape(clean(row.get('customer')) or '-')}")
@@ -364,7 +387,6 @@ def render_customer_detail(
         st.info("ยังไม่มีเลขออเดอร์สำหรับแสดงประวัติสั่งซื้อเก่า")
     else:
         render_order_history(history_rows)
-    st.markdown("</div>", unsafe_allow_html=True)
 
 
 def render_customer_actions(
@@ -826,41 +848,30 @@ def render_order_history(rows: list[dict]) -> None:
     st.caption(f"แสดง {len(display_orders):,} จากทั้งหมด {len(rows):,} รายการล่าสุด")
     if len(rows) > len(display_orders):
         st.caption("หากต้องการดูมากกว่านี้ให้ใช้ Customer 360 หรือปรับในเฟสถัดไป")
-    st.markdown(
-        """
-<div class="crm-table">
-  <div class="crm-table-header" style="grid-template-columns:1fr 1fr 1.4fr .8fr 1fr 1fr 1fr .8fr;">
-    <div class="crm-table-cell">เลขออเดอร์</div>
-    <div class="crm-table-cell">วันที่</div>
-    <div class="crm-table-cell">สินค้า</div>
-    <div class="crm-table-cell">จำนวน</div>
-    <div class="crm-table-cell">ยอดขาย</div>
-    <div class="crm-table-cell">ขนส่ง</div>
-    <div class="crm-table-cell">เลขพัสดุ</div>
-    <div class="crm-table-cell">URL</div>
-  </div>
-""",
-        unsafe_allow_html=True,
-    )
+    grid = 'style="grid-template-columns:1fr 1fr 1.8fr .6fr .8fr 1fr 1.2fr .8fr;"'
+    # One string, so the header and its rows really share one table.
+    parts = [
+        f'<div class="crm-table"><div class="crm-table-header" {grid}>',
+        *(f'<div class="crm-table-cell">{label}</div>' for label in ORDER_HISTORY_HEADERS),
+        "</div>",
+    ]
     for order in display_orders:
         url = clean(order.get("channel_url"))
-        url_html = f'<a class="crm-link" href="{html.escape(url, quote=True)}" target="_blank">เปิดลิงก์</a>' if url else "-"
-        st.markdown(
-            f"""
-<div class="crm-table-row" style="grid-template-columns:1fr 1fr 1.4fr .8fr 1fr 1fr 1fr .8fr;">
-  <div class="crm-table-cell">{html.escape(clean(order.get("order_id")) or "-")}</div>
-  <div class="crm-table-cell">{html.escape(clean(order.get("date_text")) or "-")}</div>
-  <div class="crm-table-cell">{html.escape(clean(order.get("product_name")) or "-")}</div>
-  <div class="crm-table-cell">{html.escape(clean(order.get("quantity")) or "-")}</div>
-  <div class="crm-table-cell">{html.escape(order_sales_display(order))}</div>
-  <div class="crm-table-cell">{html.escape(clean(order.get("shipping")) or "-")}</div>
-  <div class="crm-table-cell">{html.escape(clean(order.get("tracking_no")) or "-")}</div>
-  <div class="crm-table-cell">{url_html}</div>
-</div>
-""",
-            unsafe_allow_html=True,
-        )
-    st.markdown("</div>", unsafe_allow_html=True)
+        cells = [
+            html.escape(clean(order.get("order_id")) or "-"),
+            html.escape(clean(order.get("date_text")) or "-"),
+            html.escape(clean(order.get("product_name")) or "-"),
+            html.escape(clean(order.get("quantity")) or "-"),
+            html.escape(order_sales_display(order)),
+            html.escape(clean(order.get("shipping")) or "-"),
+            html.escape(clean(order.get("tracking_no")) or "-"),
+            f'<a class="crm-link" href="{html.escape(url, quote=True)}" target="_blank">เปิดลิงก์</a>' if url else "-",
+        ]
+        parts.append(f'<div class="crm-table-row" {grid}>')
+        parts.extend(f'<div class="crm-table-cell">{cell}</div>' for cell in cells)
+        parts.append("</div>")
+    parts.append("</div>")
+    st.markdown("".join(parts), unsafe_allow_html=True)
 
 
 def clean(value) -> str:
