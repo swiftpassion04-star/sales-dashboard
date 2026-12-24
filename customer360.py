@@ -165,12 +165,12 @@ def inject_css() -> None:
 [data-testid="stSidebarNav"] a[href$="/~/+/"]::after,
 [data-testid="stSidebarNav"] a[href$="/"]::after {
   content:"ข้อมูลลูกค้า";
-  font-size:14px !important;
+  font-size:13px !important;
 }
 [data-testid="stSidebarNav"] a[href*="/~/+/sync_status"]::after,
 [data-testid="stSidebarNav"] a[href*="/sync_status"]::after {
   content:"สถานะ Sync";
-  font-size:14px !important;
+  font-size:13px !important;
 }
 h1 {
   color:var(--crm-text);
@@ -292,7 +292,7 @@ button svg {
 .crm-table {
   width:100%;
   border-collapse:collapse;
-  font-size:14px;
+  font-size:13px;
   color:var(--crm-text);
   background:#ffffff;
 }
@@ -371,7 +371,7 @@ button svg {
   border-radius:999px;
   background:#ffedd5;
   color:#7c2d12;
-  font-size:12px;
+  font-size:13px;
   font-weight:700;
   margin:0 6px 6px 0;
 }

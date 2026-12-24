@@ -220,7 +220,7 @@ def render_sales_order_table(
   border-bottom: 1px solid #f59e0b;
   min-height: 38px;
   padding: 8px 10px;
-  font-size: 14px;
+  font-size: 13px;
   line-height: 1.35;
   color: #111827;
   display: flex;

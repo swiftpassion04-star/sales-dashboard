@@ -129,13 +129,13 @@
     width:100%;max-width:none;padding-inline:clamp(24px,1.8vw,40px)
   }
   .stApp:has(.crm-clay-v20) [data-testid="stSidebar"] [data-testid="stPageLink-NavLink"] p{
-    font-size:15px!important;line-height:1.45;font-weight:650!important
+    font-size:13px!important;line-height:1.45;font-weight:650!important
   }
   .stApp:has(.crm-clay-v20) .sales-sheet-grid{
     grid-template-columns:60px 90px 135px 125px minmax(245px,2.2fr) 100px 116px minmax(160px,1fr)!important
   }
   .stApp:has(.crm-clay-v20) :is(.sales-sheet-cell,.crm-table-cell){
-    font-size:16px;line-height:1.5;min-height:44px;padding:10px 12px;overflow-wrap:anywhere
+    font-size:13px;line-height:1.5;min-height:44px;padding:10px 12px;overflow-wrap:anywhere
   }
 }
 .stApp:has(.crm-clay-v20){

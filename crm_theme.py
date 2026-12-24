@@ -9,12 +9,12 @@ def inject_saas_theme() -> None:
     st.markdown(
         """
 <style>
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Mitr:wght@400;500;600&family=Nunito:wght@600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Noto+Sans+Thai:wght@400;500;600;700;800&display=swap');
 :root {
-  /* fonts set A (17/12/2569): body IBM Plex Sans Thai, headings Mitr, numbers Nunito */
-  --crm-font-body:"IBM Plex Sans Thai","Leelawadee UI",Tahoma,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
-  --crm-font-head:"Mitr",var(--crm-font-body);
-  --crm-font-num:"Nunito",var(--crm-font-body);
+  /* typography standard (24/12/2569, same on all 5 sites): Manrope for English and numbers, Noto Sans Thai for Thai; headings 19px, everything else 13px */
+  --crm-font-body:Manrope,"Noto Sans Thai",sans-serif;
+  --crm-font-head:var(--crm-font-body);
+  --crm-font-num:var(--crm-font-body);
   --crm-primary:#FF5000;
   --crm-primary-hover:#E85D04;
   --crm-primary-press:#C94A00;
@@ -80,6 +80,28 @@ html, body, [class*="css"], .stApp {
   font-family:var(--crm-font-body) !important;
   font-size:15px;
 }
+/* html stays 15px because Streamlit sizes its spacing in rem; the text itself is 13px. */
+body, .stApp,
+.stApp [data-testid="stMarkdownContainer"]:not([data-testid="stMetricValue"] *),
+[data-testid="stMarkdownContainer"]:not([data-testid="stMetricValue"] *) :is(p,li,td,th),
+[data-testid="stWidgetLabel"] p,
+[data-testid="stCaptionContainer"],
+[data-testid="stCaptionContainer"] p,
+[data-testid="stTable"] :is(td,th),
+[data-testid="stPageLink-NavLink"] p,
+[data-baseweb="tab"] p,
+[role="option"],
+.stButton > button, .stButton > button p,
+.stDownloadButton > button, .stDownloadButton > button p,
+[data-testid="stFormSubmitButton"] button, [data-testid="stFormSubmitButton"] button p,
+[data-testid="stFileUploader"] :is(section,button,small),
+[data-testid="stExpander"] summary p {
+  font-size:13px;
+}
+/* Streamlit's icons are letters in this font: never let a text font reach them. */
+[data-testid="stIconMaterial"] {
+  font-family:"Material Symbols Rounded" !important;
+}
 .stApp {
   background:
     radial-gradient(circle at 14% 8%, rgba(255, 219, 181, .52), transparent 28%),
@@ -115,7 +137,7 @@ html, body, [class*="css"], .stApp {
 }
 .crm-eyebrow {
   color:#9A5A22;
-  font-size:12px;
+  font-size:13px;
   font-weight:700;
   letter-spacing:0;
   margin-bottom:6px;
@@ -124,29 +146,29 @@ html, body, [class*="css"], .stApp {
 h1 {
   font-family:var(--crm-font-head) !important;
   color:var(--crm-text) !important;
-  font-size:28px !important;
+  font-size:19px !important;
   line-height:1.22 !important;
-  font-weight:500 !important;
+  font-weight:600 !important;
   letter-spacing:0 !important;
   margin:0 !important;
 }
 h2 {
   font-family:var(--crm-font-head) !important;
   color:var(--crm-text) !important;
-  font-size:22px !important;
+  font-size:19px !important;
   line-height:1.3 !important;
-  font-weight:500 !important;
+  font-weight:600 !important;
 }
 h3 {
   font-family:var(--crm-font-head) !important;
   color:var(--crm-text) !important;
-  font-size:17px !important;
+  font-size:19px !important;
   line-height:1.35 !important;
-  font-weight:500 !important;
+  font-weight:600 !important;
 }
 .crm-subtitle {
   color:var(--crm-muted);
-  font-size:15px;
+  font-size:13px;
   margin-top:8px;
 }
 .crm-card {
@@ -159,8 +181,8 @@ h3 {
 .crm-section-title {
   color:var(--crm-text);
   font-family:var(--crm-font-head);
-  font-size:17px;
-  font-weight:500;
+  font-size:19px;
+  font-weight:600;
   margin:20px 0 12px;
 }
 .crm-nav-brand {
@@ -170,19 +192,19 @@ h3 {
 }
 .crm-nav-brand-title {
   font-family:var(--crm-font-head);
-  font-size:18px;
-  font-weight:500;
+  font-size:19px;
+  font-weight:600;
   color:var(--crm-text);
 }
 .crm-nav-brand-subtitle {
-  font-size:12px;
+  font-size:13px;
   color:var(--crm-muted) !important;
   margin-top:3px;
 }
 .crm-nav-title {
   margin:20px 12px 8px;
   color:var(--crm-muted) !important;
-  font-size:12px;
+  font-size:13px;
   font-weight:800;
   text-transform:none;
   letter-spacing:0;
@@ -284,7 +306,7 @@ input {
   border:1px solid var(--crm-border) !important;
   border-radius:var(--crm-radius-sm) !important;
   box-shadow:none !important;
-  font-size:15px !important;
+  font-size:13px !important;
   min-height:44px !important;
 }
 div[data-baseweb="input"] > div:focus-within,
@@ -393,7 +415,7 @@ button[kind="formSubmit"]:hover,
   background:var(--crm-soft);
   color:var(--crm-text);
   font-weight:750;
-  font-size:12px;
+  font-size:13px;
 }
 /* Tone names are kept verbatim: badge(tone) call sites in
    pages/followup.py and pages/customer_detail.py pass "blue"/"green", so
@@ -445,7 +467,7 @@ button[kind="formSubmit"]:hover,
 .crm-table-cell {
   padding:11px 12px;
   color:var(--crm-text);
-  font-size:15px;
+  font-size:13px;
   overflow-wrap:anywhere;
 }
 .crm-inline-detail-title {
@@ -455,7 +477,7 @@ button[kind="formSubmit"]:hover,
   border:1px solid var(--crm-border);
   border-radius:12px;
   color:var(--crm-text);
-  font-size:15px;
+  font-size:13px;
   font-weight:800;
 }
 .crm-muted {

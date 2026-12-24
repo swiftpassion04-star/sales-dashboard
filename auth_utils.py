@@ -163,11 +163,11 @@ def inject_login_css() -> None:
     st.markdown(
         """
 <style>
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Mitr:wght@500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Noto+Sans+Thai:wght@400;500;600;700;800&display=swap');
 /* The login screen renders before crm_theme.inject_saas_theme() ever runs,
    so it used to inherit Streamlit's default stack -- which has no Thai
-   glyphs, and every Thai label came out as tofu boxes. The local fallbacks
-   (Leelawadee UI on Windows, Tahoma) cover Thai on their own, and
+   glyphs, and every Thai label came out as tofu boxes. The generic
+   sans-serif fallback covers Thai on Windows, macOS and phones, and
    display=swap means text paints in them immediately rather than waiting
    on the webfont, so Thai is readable even if Google Fonts is slow or
    blocked. */
@@ -176,18 +176,17 @@ body,
 [data-testid="stAppViewContainer"],
 [data-testid="stMain"],
 [data-testid="stForm"],
-[data-testid="stForm"] *,
 .stApp input,
 .stApp button,
 .stApp label,
 .stApp p,
-.stApp span,
+.stApp span:not([data-testid="stIconMaterial"]),
 .stApp h1,
 .stApp h2,
 .stApp h3,
 [class^="crm-login-"],
 [class*=" crm-login-"] {
-  font-family:"IBM Plex Sans Thai","Leelawadee UI",Tahoma,"Segoe UI",sans-serif !important;
+  font-family:Manrope,"Noto Sans Thai",sans-serif !important;
 }
 .stApp,
 [data-testid="stAppViewContainer"],
@@ -229,17 +228,17 @@ body,
   box-shadow:0 12px 24px rgba(249,115,22,.18);
 }
 .crm-login-title {
-  font-family:"Mitr","IBM Plex Sans Thai","Leelawadee UI",Tahoma,sans-serif !important;
-  font-size:28px;
+  font-family:Manrope,"Noto Sans Thai",sans-serif !important;
+  font-size:19px;
   line-height:1.05;
-  font-weight:500;
+  font-weight:600;
   letter-spacing:0;
   color:#1F2937;
 }
 .crm-login-subtitle {
   margin-top:4px;
   color:#6B7280;
-  font-size:14px;
+  font-size:13px;
 }
 .crm-login-note {
   background:#FFF8F0;
@@ -247,7 +246,7 @@ body,
   color:#6B7280;
   border-radius:18px;
   padding:12px 14px;
-  font-size:14px;
+  font-size:13px;
   margin-bottom:14px;
 }
 .crm-login-status {

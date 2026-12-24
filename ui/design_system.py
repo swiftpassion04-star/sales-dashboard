@@ -55,20 +55,20 @@ def inject_crm_design_system() -> None:
 }
 .crm-page-title {
   color:var(--crm-text-main);
-  font-size:30px;
+  font-size:19px;
   font-weight:800;
   letter-spacing:0;
   line-height:1.2;
 }
 .crm-section-title {
   color:var(--crm-text-main);
-  font-size:20px;
+  font-size:19px;
   font-weight:800;
   line-height:1.35;
 }
 .crm-muted {
   color:var(--crm-text-muted);
-  font-size:14px;
+  font-size:13px;
 }
 .crm-glass-panel {
   background:var(--crm-gradient-glass);
@@ -160,7 +160,7 @@ def inject_crm_design_system() -> None:
 }
 .stApp:has(.crm-team-sales-page-marker) .crm-shell-header .crm-title {
   color:var(--crm-on-orange) !important;
-  font-size:30px !important;
+  font-size:19px !important;
   letter-spacing:0 !important;
 }
 .stApp:has(.crm-team-sales-page-marker) .crm-shell-header .crm-eyebrow,
@@ -270,7 +270,7 @@ def inject_crm_design_system() -> None:
   border-collapse:separate;
   border-spacing:0;
   color:var(--crm-text-main);
-  font-size:12px;
+  font-size:13px;
   line-height:1.35;
 }
 .stApp:has(.crm-team-sales-page-marker) .crm-top-products-table .crm-col-rank {
@@ -291,7 +291,7 @@ def inject_crm_design_system() -> None:
 .stApp:has(.crm-team-sales-page-marker) .crm-top-products-table th {
   background:var(--crm-table-header);
   color:#7C2D12;
-  font-size:11px;
+  font-size:13px;
   font-weight:750;
   padding:11px 6px;
   border-bottom:1px solid rgba(255,122,26,.2);

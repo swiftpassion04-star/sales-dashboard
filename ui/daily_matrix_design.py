@@ -67,7 +67,7 @@ def inject_daily_matrix_design() -> None:
   width:100%;
   border-collapse:separate;
   border-spacing:0;
-  font-size:12px;
+  font-size:13px;
   line-height:1.35;
   color:#1F160F;
 }}
@@ -83,10 +83,10 @@ def inject_daily_matrix_design() -> None:
 .stApp:has(.{_MARKER}) .dm-table thead th {{
   font-weight:750;
   color:#8A3D05;
-  font-size:11px;
+  font-size:13px;
 }}
 .stApp:has(.{_MARKER}) .dm-table .dm-col-staff {{
-  max-width:72px;
+  max-width:86px;
   overflow:hidden;
   text-overflow:ellipsis;
 }}
@@ -171,7 +171,7 @@ def inject_daily_matrix_design() -> None:
   display:flex;
   flex-wrap:wrap;
   gap:14px;
-  font-size:12px;
+  font-size:13px;
   color:#6B5545;
   margin:6px 0 12px 0;
 }}
