@@ -14,7 +14,9 @@
 .stApp:has(.crm-clay-v20) [data-testid="stHeader"]{background:transparent!important}
 .stApp:has(.crm-clay-v20) [data-testid="stMain"]{min-width:0;position:relative}
 .stApp:has(.crm-clay-v20) .block-container{
-  position:relative;margin:26px auto;max-width:100%;min-height:calc(100dvh - 52px);
+  /* flex:none -- stMain is a flex column, and an explicit min-height lets the panel
+     shrink to one screen while its content runs on over the page background. */
+  position:relative;margin:26px auto;max-width:100%;min-height:calc(100dvh - 52px);flex:none;
   padding:24px 30px 144px;border-radius:32px;background:var(--clay-work);box-shadow:var(--clay-shadow)
 }
 .stApp:has(.crm-clay-v20) :is([data-testid="stSidebar"][aria-expanded="true"],[data-testid="stSidebar"][data-collapsed="false"]){
@@ -164,3 +166,87 @@
   .stApp:has(.crm-clay-v20) .crm-clay-hero .clay-sun-art{top:auto;bottom:13px;right:3%;transform:none;width:clamp(66px,17%,102px)}
 }
 @media(prefers-reduced-motion:reduce){.clay-sun-art .clay-sun-cloud{transition:none}}
+
+/* ---- Customers page: a flat, quiet surface so the list is what you read ---- */
+.stApp:has(.crm-clay-v20):has(.crm-customers-glass){--row-line:#f0e4db;--row-hover:#fff8f2;--clay-work:#fffaf6}
+.stApp:has(.crm-clay-v20):has(.crm-customers-glass) .block-container{padding-bottom:48px}
+/* These numbers repeat the pager line; keep them small and uncoloured. */
+.stApp:has(.crm-clay-v20):has(.crm-customers-glass) [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] [data-testid="stMetric"]) > [data-testid="stColumn"]:nth-child(n) [data-testid="stMetric"]{
+  background:#fff!important;border:1px solid var(--row-line)!important;border-radius:14px!important;
+  box-shadow:none!important;padding:12px 16px!important;transform:none!important
+}
+.stApp:has(.crm-clay-v20):has(.crm-customers-glass) [data-testid="stMetricValue"] > div{font-size:19px!important}
+/* One box per field: the shared input rule frames every nested layer as well. */
+.stApp:has(.crm-clay-v20):has(.crm-customers-glass) [data-testid="stTextInputRootElement"]{
+  height:44px!important;border:1px solid #e3c4b0!important;border-radius:12px!important;background:#fff!important
+}
+.stApp:has(.crm-clay-v20):has(.crm-customers-glass) [data-testid="stTextInputRootElement"] :is(input,[data-baseweb="base-input"]),
+.stApp:has(.crm-clay-v20):has(.crm-customers-glass) [data-testid="stSelectbox"] input{
+  border:0!important;min-height:0!important;box-shadow:none!important;background:transparent!important
+}
+.stApp:has(.crm-clay-v20):has(.crm-customers-glass) [data-testid="stSelectbox"] [data-baseweb="select"] > div{border-color:#e3c4b0!important;border-radius:12px!important}
+.stApp:has(.crm-clay-v20):has(.crm-customers-glass) [data-testid="stSelectbox"] [data-baseweb="select"] > div > div:first-child > div{display:flex;align-items:center}
+.stApp:has(.crm-clay-v20):has(.crm-customers-glass) :is([data-testid="stTextInputRootElement"],[data-testid="stSelectbox"] [data-baseweb="select"] > div):focus-within{
+  border-color:var(--crm-primary)!important;box-shadow:var(--crm-shadow-focus)!important
+}
+.stApp:has(.crm-clay-v20):has(.crm-customers-glass) [class*="st-key-customers_pagination_gap_"] button{
+  min-width:20px!important;min-height:36px!important;height:36px!important;padding:0!important;
+  background:none!important;border:0!important;box-shadow:none!important;backdrop-filter:none!important
+}
+.st-key-customers_table{
+  gap:0!important;background:#fff;border:1px solid var(--row-line);border-radius:16px;overflow:auto hidden
+}
+/* Rows are the table's own column blocks; the opened detail nests its own, so
+   match direct children only (Streamlit may or may not add a layout wrapper). */
+.st-key-customers_table > [data-testid="stHorizontalBlock"],
+.st-key-customers_table > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"]{
+  align-items:center;gap:16px;padding:8px 18px;min-height:52px;border-bottom:1px solid var(--row-line)
+}
+.st-key-customers_table > :last-child,
+.st-key-customers_table > :last-child > [data-testid="stHorizontalBlock"]{border-bottom:0}
+.st-key-customers_table > [data-testid="stHorizontalBlock"]:hover,
+.st-key-customers_table > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"]:hover{background:var(--row-hover)}
+.st-key-customers_table > [data-testid="stHorizontalBlock"]:first-child,
+.st-key-customers_table > [data-testid="stLayoutWrapper"]:first-child > [data-testid="stHorizontalBlock"]{
+  min-height:44px;background:#fdf1e8;border-bottom-color:#ecd5c5
+}
+.st-key-customers_table [data-testid="stMarkdownContainer"] p{line-height:1.5;font-variant-numeric:tabular-nums}
+.stApp:has(.crm-clay-v20):has(.crm-customers-glass) .st-key-customers_table [class*="st-key-open_customer_history_"] button{
+  min-height:32px!important;padding:4px 14px!important;background:#fff!important;border:1px solid #e3c4b0!important;
+  box-shadow:none!important;backdrop-filter:none!important;transform:none!important
+}
+.stApp:has(.crm-clay-v20):has(.crm-customers-glass) .st-key-customers_table [class*="st-key-open_customer_history_"] button:hover{
+  background:#fff2e8!important;border-color:var(--crm-primary)!important
+}
+.st-key-customer_detail{
+  background:#fffaf6;border-bottom:1px solid var(--row-line);box-shadow:inset 4px 0 0 #f0b48f;padding:20px 24px 40px
+}
+.st-key-customers_table > :has(+ .st-key-customer_detail),
+.st-key-customers_table > :has(+ [data-testid="stLayoutWrapper"] > .st-key-customer_detail){background:#fdf1e8}
+.stApp:has(.crm-clay-v20):has(.crm-customers-glass) .crm-table{border:1px solid var(--row-line);border-radius:12px;box-shadow:none;overflow:auto hidden}
+.stApp:has(.crm-clay-v20):has(.crm-customers-glass) .crm-table > div{min-width:820px}
+.stApp:has(.crm-clay-v20):has(.crm-customers-glass) .crm-table .crm-table-header{background:#fdf1e8!important}
+.stApp:has(.crm-clay-v20):has(.crm-customers-glass) .st-key-customer_detail [data-testid="stMetricValue"] > div{font-size:15px!important}
+/* Brand orange is 3.2:1 on white; this shade and full-strength captions pass 4.5:1. */
+.stApp:has(.crm-clay-v20):has(.crm-customers-glass) :is(a.crm-link,.st-key-customers_table [data-testid="stMarkdownContainer"] a){color:#a83a00!important}
+.stApp:has(.crm-clay-v20):has(.crm-customers-glass) [data-testid="stCaptionContainer"]{opacity:1}
+.st-key-customers_table [class*="st-key-open_customer_history_"] button p,.st-key-customers_table .crm-badge{white-space:nowrap}
+/* Streamlit stacks columns at 640px. Above that keep real columns and scroll sideways if needed. */
+@media(min-width:641px){
+  .st-key-customers_table > [data-testid="stHorizontalBlock"],
+  .st-key-customers_table > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"]{min-width:1060px}
+}
+/* Stacked: a pile of headings says nothing, so name each value on its own line instead. */
+@media(max-width:640px){
+  .st-key-customers_table > [data-testid="stLayoutWrapper"]:first-child{display:none}
+  .st-key-customers_table > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"]{gap:6px;padding:14px 16px}
+  .st-key-customers_table > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]{display:flex;align-items:baseline;gap:12px}
+  .st-key-customers_table > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]::before{flex:0 0 72px;color:var(--clay-muted);font-size:13px}
+  .st-key-customers_table > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:nth-child(2)::before{content:"ชื่อลูกค้า"}
+  .st-key-customers_table > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:nth-child(3)::before{content:"เบอร์โทร"}
+  .st-key-customers_table > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:nth-child(4)::before{content:"สินค้า"}
+  .st-key-customers_table > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:nth-child(5)::before{content:"ผู้ดูแล"}
+  .st-key-customers_table > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:nth-child(6)::before{content:"ทีม"}
+  .st-key-customers_table > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:nth-child(7)::before{content:"ติดตาม"}
+  .st-key-customers_table > [data-testid="stLayoutWrapper"] > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:nth-child(8)::before{content:"URL"}
+}
