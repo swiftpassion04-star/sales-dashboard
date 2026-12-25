@@ -6,6 +6,7 @@ from app_logging import log_exception, user_error_message
 from crm_data.common import BANGKOK_TZ
 import neon_utils as neon
 from ui.manual_order_ui import filter_product_selector_options, parse_required_price_input
+from ui.order_number_warning import order_number_needs_confirmation, render_order_number_confirmation
 from ui.perf import perf_trace
 
 PREFIX = "crm_new_order_"
@@ -165,11 +166,15 @@ def render_crm_manual_order_dialog(user: dict) -> None:
     )
     _pick_products()
     items, prices_ok = _edit_items()
+    number_check = (PREFIX + "sale_", order_number, contact["phone1"], contact["phone2"])
+    order_number_confirmed = render_order_number_confirmation(*number_check)
     if not st.button("บันทึกคำสั่งซื้อ CRM", type="primary", key=PREFIX + "sale_submit"):
         return
     if not neon.clean(order_number) or not sale_type or not items or not prices_ok:
         st.error("กรุณากรอกเลขออเดอร์ เลือกประเภทการขายและสินค้า แล้วใส่ราคาทุกรายการ")
         return
+    if not order_number_confirmed and order_number_needs_confirmation(*number_check):
+        st.rerun()
 
     payload = {
         **{field: contact[field] for field, _ in CONTACT_LABELS},

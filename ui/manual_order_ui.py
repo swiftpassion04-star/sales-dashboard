@@ -7,6 +7,7 @@ from app_logging import log_exception, user_error_message
 from crm_data import sheet_catalog
 from crm_data.common import BANGKOK_TZ
 import neon_utils as neon
+from ui.order_number_warning import order_number_needs_confirmation, render_order_number_confirmation
 from ui.perf import perf_trace
 
 
@@ -151,6 +152,7 @@ def _render_manual_order_form(user: dict, is_editor: bool) -> None:
                 owner = neon.collapse_whitespace(strip_duplicate_staff_suffix(owner or staff_code, staff_code))
                 st.text_input("ผู้ดูแล", value=owner or "-", disabled=True, key="manual_owner_disabled")
 
+            order_number_confirmed = render_order_number_confirmation("manual_", order_id, phone1, phone2)
             owner = neon.collapse_whitespace(owner)
             submitted = st.form_submit_button("บันทึกคำสั่งซื้อ", use_container_width=True)
 
@@ -202,6 +204,9 @@ def _render_manual_order_form(user: dict, is_editor: bool) -> None:
             conflict_owner = neon.clean(owner_conflict.get("owner")) or neon.clean(owner_conflict.get("staff_code")) or "-"
             st.error(f"มีผู้ดูแลแล้ว: {conflict_owner}")
             return
+
+    if not order_number_confirmed and order_number_needs_confirmation("manual_", order_id, phone1, phone2):
+        st.rerun()
 
     try:
         with perf_trace(
