@@ -25,12 +25,14 @@ class Cursor:
                      report_totals=[
                          dict(sale_type="NEW_ORDER", sales_amount=1990, order_count=1001),
                          dict(sale_type="⭐UPSELL", sales_amount=10, order_count=1),
+                     ],
+                     # jsonb hands dates over as text.
+                     report_daily=[
+                         dict(sales_date="2026-12-15", sale_type="NEW_ORDER", sales_amount=990, order_count=1),
+                         dict(sales_date="2026-12-16", sale_type="NEW_ORDER", sales_amount=1000, order_count=1000),
+                         dict(sales_date="2026-12-16", sale_type="⭐UPSELL", sales_amount=10, order_count=1),
                      ])
             ]
-        elif "as sale_time" in sql:
-            self.result = [dict(sale_type="NEW_ORDER", amount=1, order_id="visible")]
-        elif "as sales_date" in sql:
-            self.result = [dict(sales_date=date(2026, 12, 16), sale_type="NEW_ORDER", sales_amount=2000)]
         else:
             raise AssertionError(sql)
 
@@ -55,22 +57,30 @@ class Connection:
 def test_summary_uses_full_db_totals_but_returns_only_bounded_detail():
     c = Cursor()
     run_date = date(2026, 12, 16)
+    dashboard.fetch_sales_report.clear()
     with (
         patch.object(neon_utils, "ensure_crm_data_imports_schema"),
         patch.object(neon_utils, "neon_column_exists", return_value=False),
         patch.object(neon_utils, "neon_connection", return_value=Connection(c)),
         patch.object(dashboard, "crm_sales_report_ready", return_value=True),
     ):
-        result = dashboard.fetch_sales_report(
-            {"role": "STAFF", "staff_code": "OP01"}, run_date, run_date
-        )
+        user = {"role": "STAFF", "staff_code": "OP01"}
+        result = dashboard.fetch_sales_report(user, run_date, run_date)
+        assert dashboard.fetch_sales_report(user, run_date, run_date) == result
     assert result["summary"]["NEW_ORDER"]["order_count"] == 1001
     assert result["summary"]["NEW_ORDER"]["sales_amount"] == 1990
     assert result["summary"]["TOTAL"]["order_count"] == 1002
     assert result["summary"]["TOTAL"]["sales_amount"] == 2000
     assert result["summary"]["UPSELL"]["order_count"] == 0
-    assert len(result["rows"]) == 1 and "report_totals" not in result["rows"][0]
-    assert len(c.calls) == 2
+    assert len(result["rows"]) == 1
+    assert not {"report_totals", "report_daily"} & set(result["rows"][0])
+    # Totals, days and rows come from one query, and the repeat from the cache.
+    assert len(c.calls) == 1
+    newest, oldest = result["daily"]
+    assert (newest["sales_date"], oldest["sales_date"]) == (date(2026, 12, 16), date(2026, 12, 15))
+    assert (newest["NEW_ORDER"], newest["⭐UPSELL"], newest["UPSELL"]) == (1000, 10, 0)
+    assert (newest["sales_amount"], newest["order_count"]) == (1010, 1001)
+    assert sum(day["sales_amount"] for day in result["daily"]) == result["summary"]["TOTAL"]["sales_amount"]
     for sql, params in c.calls:
         assert "d.staff_code = %s" in sql and "OP01" in params
         assert "d.created_at >= %s" in sql and "d.created_at < %s" in sql

@@ -1,11 +1,20 @@
-from datetime import date
+from datetime import date, datetime
 
 import streamlit as st
 
+from crm_data.common import BANGKOK_TZ
 from crm_data.team_sales import _date_bounds
 from ui.perf import perf_trace
 
 
+# Saving, importing or deleting an order clears these caches, so this only bounds
+# how long a change made outside the app can stay unseen.
+DASHBOARD_CACHE_TTL_SECONDS = 60
+
+SALE_TYPES = ("NEW_ORDER", "⭐NEW_ORDER", "UPSELL", "⭐UPSELL")
+
+
+@st.cache_data(ttl=DASHBOARD_CACHE_TTL_SECONDS, show_spinner=False)
 def fetch_dashboard_kpis(user: dict | None = None) -> dict:
     with perf_trace("repo.dashboard.fetch_kpis", role=(user or {}).get("role")):
         return _fetch_dashboard_kpis(user)
@@ -51,6 +60,35 @@ def _fetch_dashboard_kpis(user: dict | None = None) -> dict:
                     order_date desc nulls last,
                     uploaded_at desc,
                     id desc
+                ),
+                -- One equality join per way a follow-up can belong to a customer.
+                -- The same rule as a single OR condition cannot use a hash join and
+                -- rescans every follow-up for every customer (50 s instead of 0.3 s).
+                followup_matches as (
+                  select d.id as customer_id, l.id as followup_id, l.updated_at
+                  from latest_customers d
+                  join public.crm_lead_followups l on l.crm_data_import_id = d.id
+                  union all
+                  select d.id, l.id, l.updated_at
+                  from latest_customers d
+                  join public.crm_lead_followups l on l.phone1 = d.phone1 where l.phone1 <> ''
+                  union all
+                  select d.id, l.id, l.updated_at
+                  from latest_customers d
+                  join public.crm_lead_followups l on l.phone1 = d.phone2 where l.phone1 <> ''
+                  union all
+                  select d.id, l.id, l.updated_at
+                  from latest_customers d
+                  join public.crm_lead_followups l on l.phone2 = d.phone1 where l.phone2 <> ''
+                  union all
+                  select d.id, l.id, l.updated_at
+                  from latest_customers d
+                  join public.crm_lead_followups l on l.phone2 = d.phone2 where l.phone2 <> ''
+                ),
+                latest_followups as (
+                  select distinct on (customer_id) customer_id, followup_id
+                  from followup_matches
+                  order by customer_id, updated_at desc nulls last, followup_id desc
                 )
                 select
                   (select count(*) from latest_customers) as total_customers,
@@ -60,21 +98,8 @@ def _fetch_dashboard_kpis(user: dict | None = None) -> dict:
                   count(*) filter (where coalesce(l.lead_status, 'new') = 'won') as won,
                   max(greatest(coalesce(l.updated_at, 'epoch'::timestamptz), coalesce(d.updated_at, 'epoch'::timestamptz))) as latest_update
                 from latest_customers d
-                left join lateral (
-                  select
-                    lead_status,
-                    followup_status,
-                    follow_up_status,
-                    next_followup_date,
-                    follow_up_date,
-                    updated_at
-                  from public.crm_lead_followups l
-                  where l.crm_data_import_id = d.id
-                     or (nullif(l.phone1, '') is not null and (l.phone1 = d.phone1 or l.phone1 = d.phone2))
-                     or (nullif(l.phone2, '') is not null and (l.phone2 = d.phone1 or l.phone2 = d.phone2))
-                  order by updated_at desc nulls last, id desc
-                  limit 1
-                ) l on true
+                left join latest_followups f on f.customer_id = d.id
+                left join public.crm_lead_followups l on l.id = f.followup_id
                 """,
                 params,
             )
@@ -209,18 +234,31 @@ def _summarize_sales_totals(totals: list[dict] | None) -> dict:
     return summary
 
 
+def _daily_sales(totals: list[dict] | None) -> list[dict]:
+    """One row per day that has sales, newest first, with a column per sale type."""
+    days: dict[date, dict] = {}
+    for row in totals or []:
+        sales_date = date.fromisoformat(str(row["sales_date"])[:10])
+        day = days.setdefault(
+            sales_date,
+            {"sales_date": sales_date, **dict.fromkeys(SALE_TYPES, 0.0), "order_count": 0, "sales_amount": 0.0},
+        )
+        amount = float(row.get("sales_amount") or 0)
+        day[row["sale_type"]] += amount
+        day["sales_amount"] += amount
+        day["order_count"] += int(row.get("order_count") or 0)
+    return [days[key] for key in sorted(days, reverse=True)]
+
+
+@st.cache_data(ttl=DASHBOARD_CACHE_TTL_SECONDS, show_spinner=False)
 def fetch_sales_report(
     user: dict | None,
     start_date: date,
     end_date: date,
     owner_filter: str = "ทั้งหมด",
-    *,
-    include_daily: bool = True,
 ) -> dict:
     with perf_trace("repo.dashboard.fetch_sales_report", role=(user or {}).get("role")):
-        return _fetch_sales_report(
-            user, start_date, end_date, owner_filter, include_daily=include_daily
-        )
+        return _fetch_sales_report(user, start_date, end_date, owner_filter)
 
 
 def _fetch_sales_report(
@@ -228,10 +266,8 @@ def _fetch_sales_report(
     start_date: date,
     end_date: date,
     owner_filter: str = "ทั้งหมด",
-    *,
-    include_daily: bool = True,
 ) -> dict:
-    from neon_utils import ensure_crm_data_imports_schema, neon_connection
+    from neon_utils import ensure_crm_data_imports_schema
 
     ensure_crm_data_imports_schema()
     if not crm_sales_report_ready():
@@ -240,41 +276,18 @@ def _fetch_sales_report(
     rows = fetch_sales_report_rows(
         user, start_date, end_date, owner_filter, include_summary=True
     )
-    totals = rows[0].get("report_totals", []) if rows else []
-    summary = _summarize_sales_totals(totals)
-    # Keep the existing detail schema for exports and deletion controls.
-    rows = [
-        {key: value for key, value in row.items() if key != "report_totals"}
-        for row in rows
-    ]
-
-    if not include_daily:
-        return {"ready": True, "summary": summary, "daily": [], "rows": rows}
-
-    start_ts, end_ts = _date_bounds(start_date, end_date)
-    clauses, extra_params = _sales_report_where(user, owner_filter)
-    params = [start_ts, end_ts, *extra_params]
-    where_sql = "where " + " and ".join(clauses)
-    bangkok_date_expr = "(d.created_at at time zone 'Asia/Bangkok')::date"
-
-    with neon_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                f"""
-                select
-                  {bangkok_date_expr} as sales_date,
-                  coalesce(nullif(d.sale_type, ''), 'NEW_ORDER') as sale_type,
-                  coalesce(sum(d.amount), 0) as sales_amount
-                from public.crm_data_imports d
-                {where_sql}
-                group by {bangkok_date_expr}, coalesce(nullif(d.sale_type, ''), 'NEW_ORDER')
-                order by {bangkok_date_expr} asc
-                """,
-                params,
-            )
-            daily_rows = cur.fetchall()
-
-    return {"ready": True, "summary": summary, "daily": daily_rows, "rows": rows}
+    first = rows[0] if rows else {}
+    return {
+        "ready": True,
+        "summary": _summarize_sales_totals(first.get("report_totals")),
+        "daily": _daily_sales(first.get("report_daily")),
+        # Keep the existing detail schema for exports and deletion controls.
+        "rows": [
+            {key: value for key, value in row.items() if key not in {"report_totals", "report_daily"}}
+            for row in rows
+        ],
+        "fetched_at": datetime.now(BANGKOK_TZ),
+    }
 
 
 def fetch_sales_report_rows(
@@ -355,30 +368,42 @@ def _fetch_sales_report_rows(
                   ) as order_phone
         """
 
-    # Use the same deduplicated line-item relation for both views: totals
-    # over every match and the small chronological slice for the table.
+    # Use the same deduplicated line-item relation for every view: totals and
+    # per-day totals over every match, and the small chronological slice for the
+    # table. One query, so the three always agree and cost one round trip.
     summary_cte = ""
     summary_select = ""
     if include_summary:
-        summary_cte = """
-                , full_totals as (
-                  select sale_type, sum(amount) as sales_amount,
-                    count(distinct normalized_order_id) filter (
+        order_count = """count(distinct normalized_order_id) filter (
                       where upper(normalized_order_id) not in ('', 'NULL', 'NONE', 'NAN', 'NAT')
-                    ) as order_count
-                  from (
-                    select sale_type, amount, regexp_replace(
+                    ) as order_count"""
+        summary_cte = f"""
+                , normalized as (
+                  select sale_type, amount,
+                    (created_at at time zone 'Asia/Bangkok')::date as sales_date,
+                    regexp_replace(
                       order_id, '^[[:space:]]+|[[:space:]]+$', '', 'g'
                     ) as normalized_order_id
-                    from base
-                  ) normalized
+                  from base
+                )
+                , full_totals as (
+                  select sale_type, sum(amount) as sales_amount, {order_count}
+                  from normalized
                   group by sale_type
+                )
+                , daily_totals as (
+                  select sales_date, sale_type, sum(amount) as sales_amount, {order_count}
+                  from normalized
+                  group by sales_date, sale_type
                 )
         """
         summary_select = """
                   , case when row_number() over (order by created_at asc, first_id asc) = 1
                     then (select jsonb_agg(to_jsonb(t)) from full_totals t)
                    end as report_totals
+                  , case when row_number() over (order by created_at asc, first_id asc) = 1
+                    then (select jsonb_agg(to_jsonb(t)) from daily_totals t)
+                   end as report_daily
         """
 
     with neon_connection() as conn:

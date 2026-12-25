@@ -922,6 +922,8 @@ def _render_order_dialog(row: dict, user: dict) -> None:
             fetch_followup_filter_options,
             getattr(neon, "fetch_filter_options", None),
             getattr(neon, "fetch_sales_report_owner_options", None),
+            getattr(neon, "fetch_dashboard_kpis", None),
+            getattr(neon, "fetch_sales_report", None),
             getattr(neon, "fetch_crm_owner_options", None),
         )
     clear_popup_order_state(prefix, row)

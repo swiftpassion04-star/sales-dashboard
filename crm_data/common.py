@@ -1,6 +1,6 @@
 import hashlib
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -8,6 +8,12 @@ import pandas as pd
 
 
 BANGKOK_TZ = ZoneInfo("Asia/Bangkok")
+
+
+def bangkok_today() -> date:
+    """Today in Thailand. date.today() is the server's day, which is UTC."""
+    return datetime.now(BANGKOK_TZ).date()
+
 
 _WHITESPACE_RUN_RE = re.compile(r"\s+")
 

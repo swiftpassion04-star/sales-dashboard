@@ -873,14 +873,9 @@ assert "order by created_at asc, first_id asc" in fetch_rows_source
 assert "start_ts, end_ts = _date_bounds(start_date, end_date)" in fetch_rows_source
 assert "params = [start_ts, end_ts, *extra_params, int(limit)]" in fetch_rows_source
 
-fetch_report_source = DASHBOARD_SOURCE.split("def _fetch_sales_report(", 1)[1].split(
-    "def fetch_sales_report_rows(", 1
-)[0]
-assert "start_ts, end_ts = _date_bounds(start_date, end_date)" in fetch_report_source
-assert "params = [start_ts, end_ts, *extra_params]" in fetch_report_source
-assert "(d.created_at at time zone 'Asia/Bangkok')::date" in fetch_report_source
-assert "group by {bangkok_date_expr}, coalesce(nullif(d.sale_type, ''), 'NEW_ORDER')" in fetch_report_source
-assert "order by {bangkok_date_expr} asc" in fetch_report_source
+# The per-day totals are part of the same query, on the same Bangkok-date basis.
+assert "(created_at at time zone 'Asia/Bangkok')::date as sales_date" in fetch_rows_source
+assert "group by sales_date, sale_type" in fetch_rows_source
 
 assert "from crm_data.team_sales import _date_bounds" in DASHBOARD_SOURCE, (
     "Dashboard must reuse Team Sales' own _date_bounds helper (the reference "
@@ -940,8 +935,14 @@ class FakeCursorSalesReportDaily:
             bangkok_date = created_at.astimezone(_BANGKOK_TZ).date()
             buckets[bangkok_date] = buckets.get(bangkok_date, 0.0) + row["amount"]
         self._rows = [
-            {"sales_date": bucket_date, "sale_type": "NEW_ORDER", "sales_amount": amount}
-            for bucket_date, amount in sorted(buckets.items())
+            {
+                "order_id": "fake",
+                "report_totals": [],
+                "report_daily": [
+                    {"sales_date": bucket_date.isoformat(), "sale_type": "NEW_ORDER", "sales_amount": amount}
+                    for bucket_date, amount in sorted(buckets.items())
+                ],
+            }
         ]
 
     def fetchall(self):
@@ -981,12 +982,13 @@ fake_cursor_daily = FakeCursorSalesReportDaily(fake_rows_created_at_vs_order_dat
 original_ensure_schema2 = neon.ensure_crm_data_imports_schema
 original_neon_connection2 = neon.neon_connection
 original_crm_sales_report_ready2 = crm_dashboard.crm_sales_report_ready
-original_fetch_rows2 = crm_dashboard.fetch_sales_report_rows
+original_column_exists2 = neon.neon_column_exists
 try:
     neon.ensure_crm_data_imports_schema = lambda: True
     neon.neon_connection = lambda: FakeConnSalesReportDaily(fake_cursor_daily)
     crm_dashboard.crm_sales_report_ready = lambda: True
-    crm_dashboard.fetch_sales_report_rows = lambda *a, **k: []  # rows path covered separately
+    neon.neon_column_exists = lambda *a: False
+    crm_dashboard.fetch_sales_report.clear()
     report = crm_dashboard.fetch_sales_report(
         admin_user, _date(2026, 7, 30), _date(2026, 8, 1), "ทั้งหมด"
     )
@@ -994,7 +996,7 @@ finally:
     neon.ensure_crm_data_imports_schema = original_ensure_schema2
     neon.neon_connection = original_neon_connection2
     crm_dashboard.crm_sales_report_ready = original_crm_sales_report_ready2
-    crm_dashboard.fetch_sales_report_rows = original_fetch_rows2
+    neon.neon_column_exists = original_column_exists2
 
 assert report["ready"] is True
 daily = report["daily"]
