@@ -6,6 +6,7 @@ from app_logging import log_exception, user_error_message
 from crm_data.common import BANGKOK_TZ
 import neon_utils as neon
 from ui.manual_order_ui import filter_product_selector_options, parse_required_price_input
+from ui.order_alert_popup import show_order_alert, show_order_failure
 from ui.order_number_warning import order_number_needs_confirmation, render_order_number_confirmation
 from ui.perf import perf_trace
 
@@ -49,6 +50,7 @@ def _lookup_customer(user: dict):
         phone = neon.normalize_phone(entered)
         if not phone.isascii() or neon.validate_phone_pair(phone, ""):
             st.warning("กรุณากรอกเบอร์โทรให้ครบ 10 หลัก")
+            show_order_alert("ข้อมูลยังไม่ครบหรือไม่ถูกต้อง", ["กรุณากรอกเบอร์โทรให้ครบ 10 หลัก"], note="")
             return {}
         try:
             with st.spinner("กำลังค้นหาลูกค้า..."):
@@ -60,10 +62,16 @@ def _lookup_customer(user: dict):
                 safe_metadata_values={"page": "manual_order", "action": "lookup_customer", "outcome": "failure"},
             )
             st.error(user_error_message(reference))
+            show_order_failure("ค้นหาลูกค้าไม่สำเร็จ", reference)
             return {}
         st.session_state[PREFIX + "searched"] = True
         if candidate:
             st.session_state[PREFIX + "candidate"] = {**candidate, "lookup_phone": phone}
+        else:
+            show_order_alert(
+                "เพิ่มคำสั่งซื้อให้เบอร์นี้ไม่ได้", [NO_CUSTOMER],
+                "เบอร์นี้อาจยังไม่มีในระบบ หรือมีพนักงานอื่นดูแลอยู่",
+            )
 
     if candidate := st.session_state.get(PREFIX + "candidate"):
         st.text(f"{candidate['customer_name']} · {candidate['lookup_phone']}")
@@ -151,7 +159,9 @@ def render_crm_manual_order_dialog(user: dict) -> None:
         st.info("บัญชีนี้ยังไม่มีชื่อหรือรหัสพนักงาน จึงใช้ปุ่ม CRM ไม่ได้")
         return
     if st.session_state.pop(PREFIX + "stale_warning", False):
-        st.warning("ข้อมูลหรือสิทธิ์ผู้ดูแลเปลี่ยนไป กรุณาค้นหาลูกค้าใหม่ก่อนบันทึก")
+        message = "ข้อมูลหรือสิทธิ์ผู้ดูแลเปลี่ยนไป กรุณาค้นหาลูกค้าใหม่ก่อนบันทึก"
+        st.warning(message)
+        show_order_alert("ข้อมูลลูกค้าหรือผู้ดูแลเปลี่ยนไป", [message])
     contact = st.session_state.get(PREFIX + "selected") or _lookup_customer(user)
     if not contact:
         return
@@ -167,14 +177,22 @@ def render_crm_manual_order_dialog(user: dict) -> None:
     _pick_products()
     items, prices_ok = _edit_items()
     number_check = (PREFIX + "sale_", order_number, contact["phone1"], contact["phone2"])
-    order_number_confirmed = render_order_number_confirmation(*number_check)
+    number_slot, order_number_confirmed = render_order_number_confirmation(*number_check)
     if not st.button("บันทึกคำสั่งซื้อ CRM", type="primary", key=PREFIX + "sale_submit"):
         return
     if not neon.clean(order_number) or not sale_type or not items or not prices_ok:
         st.error("กรุณากรอกเลขออเดอร์ เลือกประเภทการขายและสินค้า แล้วใส่ราคาทุกรายการ")
+        show_order_alert("ข้อมูลยังไม่ครบหรือไม่ถูกต้อง", [
+            text for missing, text in (
+                (not neon.clean(order_number), "กรุณากรอกหมายเลขคำสั่งซื้อ"),
+                (not sale_type, "กรุณาเลือกประเภทการขาย"),
+                (not items, "กรุณาเลือกสินค้าอย่างน้อย 1 รายการ"),
+                (not prices_ok, "กรุณาใส่ราคาเป็นตัวเลขให้ครบทุกรายการ"),
+            ) if missing
+        ])
         return
-    if not order_number_confirmed and order_number_needs_confirmation(*number_check):
-        st.rerun()
+    if not order_number_confirmed and order_number_needs_confirmation(number_slot, *number_check):
+        return
 
     payload = {
         **{field: contact[field] for field, _ in CONTACT_LABELS},
@@ -195,7 +213,9 @@ def render_crm_manual_order_dialog(user: dict) -> None:
         st.session_state[PREFIX + "stale_warning"] = True
         st.rerun()
     except neon.CRMOrderNumberExists:
-        st.warning("เลขออเดอร์นี้มีอยู่แล้ว กรุณาระบุเลขออเดอร์ใหม่")
+        message = "เลขออเดอร์นี้มีอยู่แล้ว กรุณาระบุเลขออเดอร์ใหม่"
+        st.warning(message)
+        show_order_alert("เลขคำสั่งซื้อซ้ำ", [message])
         return
     except Exception as exc:
         reference = log_exception(
@@ -203,6 +223,7 @@ def render_crm_manual_order_dialog(user: dict) -> None:
             safe_metadata_values={"page": "manual_order", "action": "save_order", "outcome": "failure"},
         )
         st.error(user_error_message(reference))
+        show_order_failure("บันทึกไม่สำเร็จ", reference)
         return
 
     neon.clear_cached_data_functions(

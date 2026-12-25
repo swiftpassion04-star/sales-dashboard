@@ -7,6 +7,7 @@ from app_logging import log_exception, user_error_message
 from crm_data import sheet_catalog
 from crm_data.common import BANGKOK_TZ
 import neon_utils as neon
+from ui.order_alert_popup import show_order_alert, show_order_failure
 from ui.order_number_warning import order_number_needs_confirmation, render_order_number_confirmation
 from ui.perf import perf_trace
 
@@ -152,7 +153,8 @@ def _render_manual_order_form(user: dict, is_editor: bool) -> None:
                 owner = neon.collapse_whitespace(strip_duplicate_staff_suffix(owner or staff_code, staff_code))
                 st.text_input("ผู้ดูแล", value=owner or "-", disabled=True, key="manual_owner_disabled")
 
-            order_number_confirmed = render_order_number_confirmation("manual_", order_id, phone1, phone2)
+            number_check = ("manual_", order_id, phone1, phone2)
+            number_slot, order_number_confirmed = render_order_number_confirmation(*number_check)
             owner = neon.collapse_whitespace(owner)
             submitted = st.form_submit_button("บันทึกคำสั่งซื้อ", use_container_width=True)
 
@@ -196,6 +198,7 @@ def _render_manual_order_form(user: dict, is_editor: bool) -> None:
         errors.append("กรุณาระบุ staff_code ของผู้ดูแล")
     if errors:
         st.error(" / ".join(errors))
+        show_order_alert("ข้อมูลยังไม่ครบหรือไม่ถูกต้อง", errors)
         return
 
     if not is_editor and should_check_manual_owner_conflict(user):
@@ -203,10 +206,11 @@ def _render_manual_order_form(user: dict, is_editor: bool) -> None:
         if owner_conflict:
             conflict_owner = neon.clean(owner_conflict.get("owner")) or neon.clean(owner_conflict.get("staff_code")) or "-"
             st.error(f"มีผู้ดูแลแล้ว: {conflict_owner}")
+            show_order_alert("ลูกค้ามีพนักงานอื่นดูแล", [f"มีผู้ดูแลแล้ว: {conflict_owner}"])
             return
 
-    if not order_number_confirmed and order_number_needs_confirmation("manual_", order_id, phone1, phone2):
-        st.rerun()
+    if not order_number_confirmed and order_number_needs_confirmation(number_slot, *number_check):
+        return
 
     try:
         with perf_trace(
@@ -246,6 +250,7 @@ def _render_manual_order_form(user: dict, is_editor: bool) -> None:
             },
         )
         st.error(user_error_message(error_reference_id))
+        show_order_failure("บันทึกไม่สำเร็จ", error_reference_id)
         return
 
     duplicate_lock_warning = neon.clean(result.get("duplicate_lock_warning"))
