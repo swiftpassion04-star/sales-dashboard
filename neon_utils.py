@@ -24,6 +24,7 @@ from crm_data.common import (
     validate_phone_pair,
     validate_phone_value,
 )
+from crm_data.connection_reuse import ConnectionReuse
 from crm_data.products import (
     delete_product_option,
     fetch_product_options,
@@ -374,14 +375,23 @@ def require_neon_config() -> None:
         st.stop()
 
 
+_connection_reuse = ConnectionReuse()
+
+
 @contextmanager
 def neon_connection():
+    """A connection for one block. Commit inside it: the rest is rolled back."""
     require_neon_config()
-    conn = psycopg.connect(get_neon_database_url(), row_factory=dict_row)
+    dsn = get_neon_database_url()
+    conn = _connection_reuse.take(dsn)
+    if conn is None:
+        # Prepared statements belong to one connection; keep them off so a
+        # reused connection behaves like a new one, also behind Neon's pooler.
+        conn = psycopg.connect(dsn, row_factory=dict_row, prepare_threshold=None)
     try:
         yield conn
     finally:
-        conn.close()
+        _connection_reuse.give_back(dsn, conn)
 
 
 @st.cache_resource(show_spinner=False)
