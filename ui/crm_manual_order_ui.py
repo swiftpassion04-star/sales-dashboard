@@ -204,6 +204,8 @@ def render_crm_manual_order_dialog(user: dict) -> None:
         neon.fetch_followup_filter_options,
         neon.fetch_filter_options,
         neon.fetch_sales_report_owner_options,
+        neon.fetch_dashboard_kpis,
+        neon.fetch_sales_report,
         neon.fetch_crm_owner_options,
     )
     st.session_state["manual_order_success_message"] = f"บันทึก CRM สำเร็จ: สินค้า {result['item_count']} รายการ"

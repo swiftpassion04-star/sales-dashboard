@@ -26,6 +26,7 @@ import re
 import pandas as pd
 import streamlit as st
 
+from crm_data.common import BANGKOK_TZ
 from permissions import can_export_customers
 
 
@@ -39,6 +40,21 @@ SALES_EXPORT_HEADERS = [
     "ราคาอัพ",
     "พนักงานที่สร้าง",
 ]
+
+# Daily table columns after วันที่, on the page and in its file: key -> header.
+DAILY_SALES_COLUMNS = {
+    "NEW_ORDER": "NEW ORDER",
+    "⭐NEW_ORDER": "⭐NEW ORDER",
+    "UPSELL": "UPSELL",
+    "⭐UPSELL": "⭐UPSELL",
+    "order_count": "จำนวนออเดอร์",
+    "sales_amount": "ยอดขายรวม",
+}
+
+
+def thai_date(value: date) -> str:
+    """วว/ดด/ปปปป in พ.ศ., the way the office reads a date."""
+    return f"{value.day:02d}/{value.month:02d}/{value.year + 543}"
 
 
 def _text(value) -> str:
@@ -106,11 +122,62 @@ def build_sales_export_xlsx(display_rows: list[dict], *, include_phone: bool = F
     return buffer.getvalue()
 
 
-def build_sales_export_filename(start_date: date | None, end_date: date | None) -> str:
-    stamp = datetime.now().strftime("%Y%m%d_%H%M")
+def build_daily_sales_xlsx(daily: list[dict], total: dict) -> bytes:
+    """The daily table as shown, ending with its total row."""
+    lines = [{"วันที่": thai_date(day["sales_date"]), **_daily_cells(day)} for day in daily]
+    lines.append({"วันที่": "รวม", **_daily_cells(total)})
+    buffer = BytesIO()
+    with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
+        pd.DataFrame(lines).to_excel(writer, index=False, sheet_name="daily_sales")
+    return buffer.getvalue()
+
+
+def _daily_cells(row: dict) -> dict:
+    return {
+        header: _int(row.get(key)) if key == "order_count" else _float(row.get(key))
+        for key, header in DAILY_SALES_COLUMNS.items()
+    }
+
+
+def build_sales_export_filename(
+    start_date: date | None, end_date: date | None, *, prefix: str = "crm_sales_report"
+) -> str:
+    stamp = datetime.now(BANGKOK_TZ).strftime("%Y%m%d_%H%M")
     if start_date and end_date:
-        return f"crm_sales_report_{start_date:%Y%m%d}_{end_date:%Y%m%d}_{stamp}.xlsx"
-    return f"crm_sales_report_{stamp}.xlsx"
+        return f"{prefix}_{start_date:%Y%m%d}_{end_date:%Y%m%d}_{stamp}.xlsx"
+    return f"{prefix}_{stamp}.xlsx"
+
+
+def _render_xlsx_download(label: str, build, *, file_name: str, key: str) -> None:
+    """One-click xlsx button that builds the file on click where Streamlit can.
+
+    Deferred data needs Streamlit 1.52+; older installations within the
+    project's supported range build it up front as before.
+    """
+    version = re.match(r"^(\d+)\.(\d+)", st.__version__)
+    deferred = version is not None and tuple(map(int, version.groups())) >= (1, 52)
+    st.download_button(
+        label,
+        data=build if deferred else build(),
+        file_name=file_name,
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        key=key,
+        **({"on_click": "ignore"} if deferred else {}),
+    )
+
+
+def render_daily_sales_download(
+    daily: list[dict], total: dict, *, start_date: date | None = None, end_date: date | None = None
+) -> None:
+    if not daily:
+        return
+    snapshot, total = [dict(day) for day in daily], dict(total)
+    _render_xlsx_download(
+        f"⬇️ ดาวน์โหลดยอดขายรายวัน (.xlsx) — {len(daily):,} วัน",
+        lambda: build_daily_sales_xlsx(snapshot, total),
+        file_name=build_sales_export_filename(start_date, end_date, prefix="crm_daily_sales"),
+        key="dashboard_daily_sales_xlsx",
+    )
 
 
 def render_sales_report_download(
@@ -125,23 +192,10 @@ def render_sales_report_download(
     if not display_rows:
         return
     export_options = {"include_phone": True} if can_export_customers(user) else {}
-    # Supported by Streamlit 1.52+; retain the existing one-click byte
-    # download on older installations within the project's supported range.
-    version = re.match(r"^(\d+)\.(\d+)", st.__version__)
-    deferred = version is not None and tuple(map(int, version.groups())) >= (1, 52)
-    if deferred:
-        snapshot = [dict(row) for row in display_rows]
-
-        def data() -> bytes:
-            return build_sales_export_xlsx(snapshot, **export_options)
-    else:
-        data = build_sales_export_xlsx(display_rows, **export_options)
-
-    st.download_button(
+    snapshot = [dict(row) for row in display_rows]
+    _render_xlsx_download(
         f"⬇️ ดาวน์โหลดตารางนี้ (.xlsx) — {len(display_rows):,} รายการ",
-        data=data,
+        lambda: build_sales_export_xlsx(snapshot, **export_options),
         file_name=build_sales_export_filename(start_date, end_date),
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         key=key,
-        **({"on_click": "ignore"} if deferred else {}),
     )

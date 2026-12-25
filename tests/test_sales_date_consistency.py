@@ -134,7 +134,14 @@ def _dashboard_total_for_shared_day() -> float:
                 for row in SHARED_ROWS
                 if row["import_status"] == "valid" and start_ts <= row["created_at"] < end_ts
             )
-            self._rows = [{"sales_date": SHARED_DAY, "sale_type": "NEW_ORDER", "sales_amount": total}] if total else []
+            cell = {"sale_type": "NEW_ORDER", "sales_amount": total, "order_count": 1}
+            self._rows = [
+                {
+                    "order_id": "shared",
+                    "report_totals": [cell],
+                    "report_daily": [{"sales_date": SHARED_DAY.isoformat(), **cell}],
+                }
+            ] if total else []
 
         def fetchall(self):
             return self._rows
@@ -158,18 +165,19 @@ def _dashboard_total_for_shared_day() -> float:
     original_ensure_schema = neon.ensure_crm_data_imports_schema
     original_neon_connection = neon.neon_connection
     original_ready = crm_dashboard.crm_sales_report_ready
-    original_fetch_rows = crm_dashboard.fetch_sales_report_rows
+    original_column_exists = neon.neon_column_exists
     try:
         neon.ensure_crm_data_imports_schema = lambda: True
         neon.neon_connection = lambda: FakeConn(fake_cursor)
         crm_dashboard.crm_sales_report_ready = lambda: True
-        crm_dashboard.fetch_sales_report_rows = lambda *a, **k: []
+        neon.neon_column_exists = lambda *a: False
+        crm_dashboard.fetch_sales_report.clear()
         report = crm_dashboard.fetch_sales_report(admin_user, SHARED_DAY, SHARED_DAY, "ทั้งหมด")
     finally:
         neon.ensure_crm_data_imports_schema = original_ensure_schema
         neon.neon_connection = original_neon_connection
         crm_dashboard.crm_sales_report_ready = original_ready
-        crm_dashboard.fetch_sales_report_rows = original_fetch_rows
+        neon.neon_column_exists = original_column_exists
 
     return sum(row["sales_amount"] for row in report["daily"])
 

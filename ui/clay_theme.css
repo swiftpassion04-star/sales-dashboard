@@ -72,6 +72,8 @@
 .stApp:has(.crm-clay-v20) .sales-sheet-row-highlight {background:#fff0c6!important}
 .stApp:has(.crm-clay-v20) .sales-summary-label{background:#ffe5ce!important}
 .stApp:has(.crm-clay-v20) .sales-sheet-grid{border-radius:16px!important;grid-auto-flow:row;overflow:auto;grid-template-columns:52px 84px 132px 120px minmax(240px,2fr) 96px 112px minmax(145px,1fr)!important}
+.stApp:has(.crm-clay-v20) .sales-sheet-grid.daily-sales-grid{grid-template-columns:minmax(130px,1.2fr) repeat(6,minmax(108px,1fr))!important}
+.stApp:has(.crm-clay-v20) .sales-sheet-total{background:#ffe5ce!important;font-weight:800}
 .stApp:has(.crm-clay-v20) :is(a,button):focus-visible{outline:3px solid var(--clay-focus)!important;outline-offset:2px;}
 .stApp:has(.crm-clay-v20) :is(.crm-shell-header,.crm-section-title){animation:clay-enter .3s ease-out}
 .stApp:has(.crm-clay-v20) [data-testid="stMetric"]{animation:clay-enter .4s var(--delay,0ms) backwards}

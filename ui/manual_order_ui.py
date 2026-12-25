@@ -253,6 +253,8 @@ def _render_manual_order_form(user: dict, is_editor: bool) -> None:
             neon.fetch_followup_filter_options,
             neon.fetch_filter_options,
             neon.fetch_sales_report_owner_options,
+            neon.fetch_dashboard_kpis,
+            neon.fetch_sales_report,
             neon.fetch_crm_owner_options,
         )
     st.session_state.manual_order_success_message = f"บันทึกสำเร็จ: {action_text}"

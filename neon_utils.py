@@ -482,24 +482,24 @@ def neon_table_exists(table_name: str) -> bool:
 
 
 @st.cache_data(ttl=300, show_spinner=False)
-def neon_column_exists(table_name: str, column_name: str) -> bool:
+def _neon_table_columns(table_name: str) -> frozenset[str]:
+    """Every column of a table, so checking six columns is one query, not six."""
     ensure_crm_data_imports_schema()
     with neon_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
                 """
-                select exists (
-                  select 1
-                  from information_schema.columns
-                  where table_schema = 'public'
-                    and table_name = %s
-                    and column_name = %s
-                ) as exists
+                select column_name::text as column_name
+                from information_schema.columns
+                where table_schema = 'public' and table_name = %s
                 """,
-                [clean(table_name), clean(column_name)],
+                [table_name],
             )
-            row = cur.fetchone()
-            return bool(row.get("exists")) if row else False
+            return frozenset(row["column_name"] for row in cur.fetchall())
+
+
+def neon_column_exists(table_name: str, column_name: str) -> bool:
+    return clean(column_name) in _neon_table_columns(clean(table_name))
 
 
 @st.cache_data(ttl=300, show_spinner=False)
