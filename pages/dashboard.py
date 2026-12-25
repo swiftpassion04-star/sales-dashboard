@@ -14,6 +14,7 @@ from neon_utils import (
     clear_cached_data_functions,
     delete_sales_report_records,
     fetch_dashboard_kpis,
+    fetch_delete_history,
     fetch_sales_report,
     fetch_sales_report_owner_options,
     fetch_sales_report_rows,
@@ -37,6 +38,8 @@ DASHBOARD_AUTO_REFRESH_INTERVAL_SECONDS = 15
 DASHBOARD_SALES_TABLE_DISPLAY_LIMIT_OPTIONS = [100, 200, 500, 1000]
 DASHBOARD_SALES_TABLE_DEFAULT_DISPLAY_LIMIT = 200
 DASHBOARD_DELETE_NOTICE_KEY = "dashboard_delete_notice"
+DELETE_HISTORY_LIMIT = 100
+DELETE_SOURCE_LABELS = {"pages/dashboard.py": "Dashboard", "pages/customers.py": "หน้าลูกค้า"}
 THAI_WEEKDAYS = ("จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส.", "อา.")
 
 SALES_SHEET_CSS = """
@@ -272,6 +275,7 @@ def render_sales_report(user: dict) -> datetime | None:
         start_date=start_date,
         end_date=end_date,
     )
+    render_delete_history(user)
     return report.get("fetched_at")
 
 
@@ -434,7 +438,7 @@ def render_sales_delete_controls(rows: list[dict], user: dict | None) -> None:
         amount = sum(float(row.get("amount") or 0) for row, _ in picked)
         st.warning(
             f"เลือกไว้ {len(picked):,} รายการ รวม {format_money(amount)} บาท "
-            f"(เลขคำสั่งซื้อ {', '.join(order_ids)}) ลบแล้วกู้คืนไม่ได้"
+            f"(เลขคำสั่งซื้อ {', '.join(order_ids)}) ลบแล้วไม่มีปุ่มกู้คืน แต่ดูย้อนหลังได้ในประวัติการลบ"
         )
         # Keyed to the selection: changing it asks for the confirmation again.
         confirm = st.checkbox(
@@ -471,6 +475,51 @@ def delete_selected_orders(selected_ids: list[str], picked_count: int, user: dic
         st.session_state[DASHBOARD_DELETE_NOTICE_KEY] = "ไม่มีรายการถูกลบ รายการที่เลือกอาจถูกลบไปก่อนแล้ว"
     with perf_trace("dashboard.rerun", action="delete"):
         st.rerun()
+
+
+@st.fragment
+def render_delete_history(user: dict | None) -> None:
+    if not can_delete_order(user):
+        return
+    # Off by default, so opening the dashboard does not wait for this query.
+    if not st.toggle("🕘 แสดงประวัติการลบ", key="dashboard_show_delete_history"):
+        return
+    try:
+        lines = fetch_delete_history(user, DELETE_HISTORY_LIMIT)
+    except Exception as exc:
+        reference = log_exception(
+            "dashboard_delete_history_failed",
+            exc,
+            safe_metadata_values={"page": "dashboard", "action": "read", "outcome": "failure"},
+        )
+        st.error(f"โหลดประวัติการลบไม่สำเร็จ {user_error_message(reference)}")
+        return
+    if not lines:
+        st.info("ยังไม่มีประวัติการลบ")
+        return
+    st.caption(f"รายการที่ถูกลบล่าสุด ไม่เกิน {DELETE_HISTORY_LIMIT} รายการ ไม่ขึ้นกับช่วงวันที่ที่เลือกด้านบน")
+    st.dataframe(
+        pd.DataFrame(
+            {
+                "วันที่ลบ": f"{thai_date(line['deleted_at'])} {line['deleted_at']:%H:%M}",
+                "ผู้ลบ": line["deleted_by"] or "-",
+                "เลขคำสั่งซื้อ": line["order_id"] or "-",
+                "ชื่อสินค้า": sales_export_product_name(line) or "-",
+                "จำนวนชิ้น": float(line["quantity"] or 0),
+                "ราคาอัพ": float(line["amount"] or 0),
+                "ผู้ดูแล": line["owner"] or "-",
+                "ลบจาก": DELETE_SOURCE_LABELS.get(line["source_page"], "ฐานข้อมูล"),
+            }
+            for line in lines
+        ),
+        hide_index=True,
+        use_container_width=True,
+        column_config={
+            "จำนวนชิ้น": st.column_config.NumberColumn(format="%d"),
+            "ราคาอัพ": st.column_config.NumberColumn(format="%.2f"),
+        },
+        key="dashboard_delete_history",
+    )
 
 
 def resolve_sales_range(label: str) -> tuple[date, date]:

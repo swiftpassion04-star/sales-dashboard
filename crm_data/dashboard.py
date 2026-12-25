@@ -1,4 +1,5 @@
 from datetime import date, datetime
+from uuid import uuid4
 
 import streamlit as st
 
@@ -467,6 +468,57 @@ def _fetch_sales_report_rows(
             return cur.fetchall()
 
 
+def fetch_delete_history(user: dict | None, limit: int = 100) -> list[dict]:
+    """The latest deleted order lines, read from the copies the audit log keeps.
+
+    Covers deletes from every page. Staff see their own orders only, the same
+    scope as their report.
+    """
+    from neon_utils import clean, neon_connection, neon_table_exists
+    from permissions import can_delete_order
+
+    if not can_delete_order(user):
+        raise PermissionError("User cannot view the delete history")
+    # The table is created by the first delete, not by looking at the history.
+    if not neon_table_exists("crm_data_audit_log"):
+        return []
+
+    params: list = []
+    scope_sql = ""
+    if not _can_view_all_sales(user):
+        staff_code = clean((user or {}).get("staff_code"))
+        if not staff_code:
+            return []
+        scope_sql = "and line->>'staff_code' = %s"
+        params.append(staff_code)
+    params.append(int(limit))
+    with perf_trace("repo.dashboard.fetch_delete_history", role=(user or {}).get("role")):
+        with neon_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    f"""
+                    select
+                      a.created_at at time zone 'Asia/Bangkok' as deleted_at,
+                      coalesce(nullif(btrim(a.actor_name), ''), a.actor_role) as deleted_by,
+                      a.source_page,
+                      line->>'order_id' as order_id,
+                      line->>'sku' as sku,
+                      line->>'product_name' as product_name,
+                      line->>'quantity' as quantity,
+                      line->>'amount' as amount,
+                      line->>'owner' as owner
+                    from public.crm_data_audit_log a
+                    cross join lateral jsonb_array_elements(a.before_snapshot->'rows') as line
+                    where a.action_type = 'DELETE_ORDER'
+                      {scope_sql}
+                    order by a.created_at desc, a.id desc, line->>'id'
+                    limit %s
+                    """,
+                    params,
+                )
+                return cur.fetchall()
+
+
 def delete_sales_report_records(record_ids: list[str], user: dict | None) -> int:
     with perf_trace(
         "repo.dashboard.delete_sales_report_records",
@@ -479,7 +531,9 @@ def delete_sales_report_records(record_ids: list[str], user: dict | None) -> int
 
 def _delete_sales_report_records(record_ids: list[str], user: dict | None) -> int:
     from neon_utils import (
+        _insert_crm_audit_log,
         clean,
+        ensure_crm_data_audit_log_schema,
         ensure_crm_data_imports_schema,
         neon_column_exists,
         neon_connection,
@@ -495,6 +549,7 @@ def _delete_sales_report_records(record_ids: list[str], user: dict | None) -> in
         return 0
 
     ensure_crm_data_imports_schema()
+    ensure_crm_data_audit_log_schema()
     has_order_items = neon_table_exists("crm_order_items")
     has_order_item_import_id = has_order_items and neon_column_exists("crm_order_items", "crm_data_import_id")
     has_orders = neon_table_exists("crm_orders")
@@ -503,7 +558,7 @@ def _delete_sales_report_records(record_ids: list[str], user: dict | None) -> in
             with conn.cursor() as cur:
                 cur.execute(
                     """
-                    select distinct order_id
+                    select *
                     from public.crm_data_imports
                     where id::text = any(%s)
                       and (
@@ -511,10 +566,30 @@ def _delete_sales_report_records(record_ids: list[str], user: dict | None) -> in
                         or coalesce(nullif(source_file_name, ''), '') = 'manual_order'
                         or coalesce(nullif(raw_data->>'source', ''), '') = 'manual_order'
                       )
+                    order by id
+                    for update
                     """,
                     [clean_ids],
                 )
-                order_ids = [clean(row.get("order_id")) for row in cur.fetchall() if clean(row.get("order_id"))]
+                rows = [dict(row) for row in cur.fetchall()]
+                if not rows:
+                    conn.rollback()
+                    return 0
+                ids = [clean(row["id"]) for row in rows]
+                order_ids = sorted({clean(row.get("order_id")) for row in rows if clean(row.get("order_id"))})
+                # Same transaction as the delete: no copy in the log, no delete.
+                _insert_crm_audit_log(
+                    cur,
+                    request_id=str(uuid4()),
+                    action_type="DELETE_ORDER",
+                    entity_type="crm_data_imports",
+                    entity_key=ids[0],
+                    actor=user,
+                    source_page="pages/dashboard.py",
+                    before_snapshot={"rows": rows},
+                    after_snapshot={"deleted_record_ids": ids, "followups_deleted": 0},
+                    metadata={"order_ids": order_ids},
+                )
 
                 if has_order_item_import_id:
                     cur.execute(
@@ -522,20 +597,15 @@ def _delete_sales_report_records(record_ids: list[str], user: dict | None) -> in
                         delete from public.crm_order_items
                         where crm_data_import_id::text = any(%s)
                         """,
-                        [clean_ids],
+                        [ids],
                     )
 
                 cur.execute(
                     """
                     delete from public.crm_data_imports
                     where id::text = any(%s)
-                      and (
-                        coalesce(nullif(source_type, ''), '') = 'manual'
-                        or coalesce(nullif(source_file_name, ''), '') = 'manual_order'
-                        or coalesce(nullif(raw_data->>'source', ''), '') = 'manual_order'
-                      )
                     """,
-                    [clean_ids],
+                    [ids],
                 )
                 deleted = int(cur.rowcount or 0)
 

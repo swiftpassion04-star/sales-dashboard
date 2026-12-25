@@ -2554,6 +2554,7 @@ from crm_data.dashboard import (
     crm_sales_report_ready,
     delete_sales_report_records,
     fetch_dashboard_kpis,
+    fetch_delete_history,
     fetch_sales_report,
     fetch_sales_report_owner_options,
     fetch_sales_report_rows,
