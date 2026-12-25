@@ -574,6 +574,7 @@ def run_manual_order_form(user, is_editor, widget_values, *, staff_options,
         "fetch_order_product_options": neon.fetch_order_product_options,
         "validate_phone_pair": neon.validate_phone_pair,
         "upsert_manual_order_items": neon.upsert_manual_order_items,
+        "find_order_number_conflicts": neon.find_order_number_conflicts,
         "clear_cached_data_functions": neon.clear_cached_data_functions,
         "render_manual_order_items": manual_order_ui.render_manual_order_items,
         "render_manual_product_picker": manual_order_ui.render_manual_product_picker,
@@ -586,6 +587,7 @@ def run_manual_order_form(user, is_editor, widget_values, *, staff_options,
         neon.fetch_order_product_options = lambda: []
         neon.validate_phone_pair = lambda p1, p2: []
         neon.upsert_manual_order_items = fake_upsert
+        neon.find_order_number_conflicts = lambda *args: []
         neon.clear_cached_data_functions = lambda *fns: calls.__setitem__("cache_clears", calls["cache_clears"] + 1)
         manual_order_ui.render_manual_order_items = lambda: None
         manual_order_ui.render_manual_product_picker = lambda product_options: None
@@ -606,6 +608,7 @@ def run_manual_order_form(user, is_editor, widget_values, *, staff_options,
         neon.fetch_order_product_options = originals["fetch_order_product_options"]
         neon.validate_phone_pair = originals["validate_phone_pair"]
         neon.upsert_manual_order_items = originals["upsert_manual_order_items"]
+        neon.find_order_number_conflicts = originals["find_order_number_conflicts"]
         neon.clear_cached_data_functions = originals["clear_cached_data_functions"]
         manual_order_ui.render_manual_order_items = originals["render_manual_order_items"]
         manual_order_ui.render_manual_product_picker = originals["render_manual_product_picker"]
