@@ -1,4 +1,6 @@
-streamlit>=1.50,<2
+# Same version as the live site. Without an exact version, a redeploy can move the
+# site to a newer Streamlit on its own. Raise it on purpose, after testing.
+streamlit==1.69.0
 pandas>=2.2,<3
 requests>=2.31,<3
 plotly>=5.24,<7
