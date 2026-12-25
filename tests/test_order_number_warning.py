@@ -53,6 +53,13 @@ class FindConflictsTest(unittest.TestCase):
         _, [(sql, _)] = self.run_query(USED, "0811111111")
         self.assertTrue(sql.startswith("select right(phone, 3) as phone_tail, owner, staff_code, saved_at from ("))
 
+    def test_a_deactivated_owner_is_not_named(self):
+        # staff_code too: the warning falls back to it when the owner is empty.
+        _, [(sql, _)] = self.run_query(USED, "0811111111")
+        for column in ("owner", "staff_code"):
+            self.assertIn(" ".join(f"{neon._active_owner_sql(f'd.{column}')} as {column}".split()), sql)
+        self.assertIn(" ".join(neon._owner_activity_joins("d").split()), sql)
+
     def test_nothing_to_compare_means_no_query(self):
         for args in (("", "0811111111"), ("  ", "0811111111"), (USED, "", "")):
             self.assertEqual(self.run_query(*args), ([], []))
