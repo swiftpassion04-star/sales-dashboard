@@ -4,6 +4,7 @@ import pandas as pd
 import streamlit as st
 
 import neon_utils as neon
+from app_logging import log_exception, user_error_message
 from auth_utils import require_login
 from crm_data.products import (
     PRODUCT_PAGE_SIZE,
@@ -14,6 +15,7 @@ from crm_data.products import (
     restore_archived_products,
 )
 from crm_data import sheet_catalog
+from crm_data.drive_images import picture_url
 from crm_theme import render_page_header
 from nav_utils import render_sidebar_nav
 from permissions import can_edit_products
@@ -47,6 +49,8 @@ PRODUCT_DELETE_READINESS_SELECTION_KEY = "product_master_delete_readiness_select
 PRODUCT_ARCHIVE_CONFIRM_KEY = "product_master_archive_confirm"
 PRODUCT_ARCHIVE_REASON_KEY = "product_master_archive_reason"
 PRODUCT_RESTORE_CONFIRM_KEY = "product_master_restore_confirm"
+SHEET_SYNC_KEY = "product_sheet_sync_plan"
+SHEET_SYNC_DONE_KEY = "product_sheet_sync_done"
 PRODUCT_PAGE_SIZE_OPTIONS = (PRODUCT_PAGE_SIZE, 50, 100, 250, 500)
 
 
@@ -180,8 +184,7 @@ def main() -> None:
     )
 
     if is_editor:
-        if sheet_catalog.is_editor(auth_user):
-            render_sheet_catalog_sync(auth_user)
+        render_sheet_catalog_sync(auth_user)
         all_product_options = neon.fetch_product_options()
         render_create_product_form(auth_user)
         render_product_import(auth_user, all_product_options)
@@ -213,51 +216,115 @@ def main() -> None:
     )
 
 
-def catalog_config():
+def configured_sheet() -> str:
     try:
-        return st.secrets.get("product_catalog_sync", {})
+        return clean(st.secrets.get("product_catalog_sync", {}).get("sheet_id"))
     except Exception:
-        return {}
+        return ""
 
 
 def render_sheet_catalog_sync(user: dict) -> None:
-    config = catalog_config()
-    state = "product_sheet_catalog_preview_v1"
-    if not sheet_catalog.is_editor(user) or config.get("enabled") is not True:
-        st.session_state.pop(state, None)
+    if not sheet_catalog.is_editor(user):
+        st.session_state.pop(SHEET_SYNC_KEY, None)
         return
-    with st.expander("ซิงก์สินค้า · Google Sheets"):
-        st.caption("อัปเดตเฉพาะรายการสินค้า ไม่แก้ประวัติออเดอร์ ราคา หรือสต็อก")
-        if st.button("ซิงก์สินค้า: ดูตัวอย่าง", key="sheet_catalog_preview"):
-            st.session_state.pop(state, None)
+    st.markdown('<div class="crm-section-title">ซิงก์สินค้าจาก Google Sheets</div>', unsafe_allow_html=True)
+    with st.container(border=True):
+        st.caption(f"อ่าน SKU ชื่อสินค้า และลิงก์รูป จากแท็บ {sheet_catalog.TAB} · ไม่แตะออเดอร์ ลูกค้า หรือราคา และไม่ลบสินค้า")
+        if done := st.session_state.pop(SHEET_SYNC_DONE_KEY, None):
+            st.success(done)
+        link = configured_sheet() or st.text_input(
+            "ลิงก์ Google Sheets", key="sheet_catalog_link", placeholder="https://docs.google.com/spreadsheets/d/...",
+        )
+        if st.button("ตรวจชีท", key="sheet_catalog_preview", use_container_width=True):
+            st.session_state.pop(SHEET_SYNC_KEY, None)
             try:
-                source = sheet_catalog.source_rows(config)
-                plan = sheet_catalog.preview(source, user)
-                st.session_state[state] = {"actor": user.get("email"), "plan": plan}
-            except Exception:
-                st.error("อ่านชีตหรือสร้างตัวอย่างไม่สำเร็จ ไม่มีข้อมูลถูกเปลี่ยน")
-        snapshot = st.session_state.get(state)
-        if not snapshot or snapshot["actor"] != user.get("email"):
-            return
-        plan = snapshot["plan"]
-        labels = {"add": "เพิ่ม", "link": "จับคู่ครั้งแรก", "update": "อัปเดต",
-                  "review": "พักตรวจ", "unchanged": "เหมือนเดิม"}
-        st.caption(" · ".join(f"{label}: {sum(p['action'] == k for p in plan)}"
-                            for k, label in labels.items()))
-        st.dataframe([{"แถว": p["row"], "SKU": p["sku"], "สินค้า": p["product_name"],
-                       "ผล": labels[p["action"]], "หมายเหตุ": p["reason"]}
-                      for p in plan if p["action"] != "unchanged"], hide_index=True)
-        actionable = any(p["action"] in {"add", "link", "update"} for p in plan)
-        if st.button("ยืนยันซิงก์สินค้า", key="sheet_catalog_apply", disabled=not actionable):
-            st.session_state.pop(state, None)
-            try:
-                latest = sheet_catalog.source_rows(config)
-                count = sheet_catalog.apply(latest, plan, user)
-            except Exception:
-                st.error("ซิงก์ไม่สำเร็จหรือข้อมูลเปลี่ยน กรุณาดูตัวอย่างใหม่")
-                return
-            clear_product_master_caches()
-            st.success(f"ซิงก์สินค้าแล้ว {count:,} รายการ")
+                with st.spinner("กำลังอ่านชีท..."):
+                    rows = sheet_catalog.read_sheet(link)
+                    plan = sheet_catalog.preview(rows, user)
+                st.session_state[SHEET_SYNC_KEY] = {"rows": rows, "plan": plan}
+            except sheet_catalog.SheetError as exc:
+                st.error(str(exc))
+            except Exception as exc:
+                reference = log_exception(
+                    "product_sheet_read_failed", exc,
+                    safe_metadata_values={"page": "products", "action": "read_sheet", "outcome": "failure"},
+                )
+                st.error(user_error_message(reference))
+        if checked := st.session_state.get(SHEET_SYNC_KEY):
+            render_sheet_catalog_plan(checked["rows"], checked["plan"], user)
+
+
+def render_sheet_catalog_plan(rows: list[dict], plan: list[dict], user: dict) -> None:
+    def pick(*actions):
+        return [entry for entry in plan if entry["action"] in actions]
+
+    pictures = pick("picture")
+    first = sum(not entry["had_picture"] for entry in pictures)
+    for column, (label, count) in zip(st.columns(4), (
+        ("สินค้าใหม่", len(pick("add"))),
+        ("ใส่รูปที่ยังไม่มี", first),
+        ("เปลี่ยนรูปตามชีท", len(pictures) - first),
+        ("เปลี่ยนชื่อตามชีท", len(pick("rename"))),
+    )):
+        column.metric(label, f"{count:,}")
+    todo = pick("add", "rename", "picture")
+    if todo:
+        labels = {"add": "สินค้าใหม่", "rename": "เปลี่ยนชื่อ", "picture": "รูป"}
+        order = list(labels)
+        st.dataframe(
+            [
+                {
+                    "ทำอะไร": labels[entry["action"]],
+                    "SKU": entry["sku"],
+                    "ชื่อสินค้า": entry["product_name"],
+                    "ชื่อเดิมในเว็บ": entry["web_name"] or "-",
+                    "รูปจากชีท": entry["image_url"] or None,
+                }
+                for entry in sorted(todo, key=lambda entry: order.index(entry["action"]))
+            ],
+            hide_index=True,
+            use_container_width=True,
+            column_config={"รูปจากชีท": st.column_config.ImageColumn()},
+        )
+    else:
+        st.info("สินค้าในเว็บตรงกับชีทแล้ว")
+    variants = pick("variant")
+    if variants:
+        skus = len({entry["sku"].casefold() for entry in variants})
+        with st.expander(f"สี/ขนาดที่ยังไม่เพิ่ม {len(variants):,} รายการ ใน {skus:,} SKU"):
+            st.caption("เว็บใช้ชื่อรวมอยู่ จึงแสดงให้ดูเท่านั้น")
+            st.dataframe(
+                [{"SKU": e["sku"], "ชื่อในเว็บ": e["web_name"], "ชื่อในชีท": e["product_name"]} for e in variants],
+                hide_index=True, use_container_width=True,
+            )
+    skipped = pick("skip")
+    if skipped:
+        with st.expander(f"ข้าม {len(skipped):,} รายการ"):
+            st.dataframe(
+                [{"แถวในชีท": e["row"], "SKU": e["sku"], "ชื่อสินค้า": e["product_name"], "เพราะ": e["reason"]} for e in skipped],
+                hide_index=True, use_container_width=True,
+            )
+    if not todo or not st.button(
+        f"ยืนยันซิงก์ {len(todo):,} รายการ", key="sheet_catalog_apply", type="primary", use_container_width=True,
+    ):
+        return
+    st.session_state.pop(SHEET_SYNC_KEY, None)
+    try:
+        with st.spinner("กำลังบันทึก..."):
+            sheet_catalog.apply(rows, plan, user)
+    except sheet_catalog.SheetError as exc:
+        st.error(str(exc))
+        return
+    except Exception as exc:
+        reference = log_exception(
+            "product_sheet_sync_failed", exc,
+            safe_metadata_values={"page": "products", "action": "sync_products", "outcome": "failure"},
+        )
+        st.error(user_error_message(reference))
+        return
+    clear_product_master_caches()
+    st.session_state[SHEET_SYNC_DONE_KEY] = f"ซิงก์แล้ว {len(todo):,} รายการ"
+    st.rerun()
 
 
 def render_create_product_form(auth_user: dict) -> None:
@@ -853,20 +920,7 @@ def render_product_image_preview(image_url: str, container=st) -> None:
     safe_url = normalize_product_image_url(image_url)
     if not safe_url:
         return
-    if not sheet_catalog.drive_id(safe_url):
-        container.image(safe_url, width=140)
-        return
-    config = catalog_config()
-    if config.get("enabled") is True:
-        try:
-            data = sheet_catalog.image_bytes(config, safe_url)
-            if data:
-                container.image(data, width=140)
-                return
-        except Exception:
-            pass
-    container.caption("แสดงรูปไม่ได้ เปิดลิงก์ด้วยบัญชี Google ที่มีสิทธิ์")
-    container.link_button("เปิดรูปใน Drive", safe_url)
+    container.image(picture_url(safe_url), width=140)
 
 
 def clean(value) -> str:
