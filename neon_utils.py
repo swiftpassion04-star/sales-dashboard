@@ -25,6 +25,7 @@ from crm_data.common import (
     validate_phone_value,
 )
 from crm_data.connection_reuse import ConnectionReuse
+from crm_data.drive_images import picture_url
 from crm_data.order_checks import find_order_number_conflicts
 from crm_data.products import (
     delete_product_option,
@@ -432,7 +433,7 @@ def product_image_preview_url(product: dict) -> str:
         return ""
     image_url = clean(product.get("image_url"))
     if image_url.lower().startswith(("http://", "https://")):
-        return image_url
+        return picture_url(image_url)
     return ""
 
 

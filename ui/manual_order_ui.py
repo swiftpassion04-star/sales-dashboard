@@ -4,7 +4,6 @@ from math import isfinite
 import streamlit as st
 
 from app_logging import log_exception, user_error_message
-from crm_data import sheet_catalog
 from crm_data.common import BANGKOK_TZ
 import neon_utils as neon
 from ui.order_alert_popup import show_order_alert, show_order_failure
@@ -469,29 +468,12 @@ def selected_manual_product(product_options: list[dict]) -> dict:
     return {}
 
 
-def render_product_picker_thumbnail(
-    container, product: dict, width: int = 48, *, preview_key: str | None = None,
-) -> None:
+def render_product_picker_thumbnail(container, product: dict, width: int = 48) -> None:
     image_url = selected_product_image_preview_url(product)
     if not image_url:
         container.caption("ไม่มีรูป")
         return
-    if not sheet_catalog.drive_id(image_url):
-        container.image(image_url, width=width)
-        return
-    # A Drive viewer link is HTML, not an image. Fetch only the product
-    # explicitly requested, never an entire page of private thumbnails.
-    if not preview_key or not container.button("ดูรูป", key=f"manual_drive_image_{preview_key}"):
-        return
-    try:
-        config = st.secrets.get("product_catalog_sync", {})
-        data = sheet_catalog.image_bytes(config, image_url) if config.get("enabled") is True else None
-    except Exception:
-        data = None
-    if data:
-        container.image(data, width=width)
-    else:
-        container.link_button("เปิดใน Drive", image_url)
+    container.image(image_url, width=width)
 
 
 def render_manual_product_picker(product_options: list[dict]) -> None:
@@ -553,7 +535,7 @@ def render_manual_product_selector_dialog(product_options: list[dict]) -> None:
         for index, product in enumerate(page_items):
             product_key = selected_product_key(product)
             cols = st.columns([0.45, 0.75, 1.8, 1.0, 0.6])
-            render_product_picker_thumbnail(cols[0], product, preview_key=f"{page}_{index}_{product_key}")
+            render_product_picker_thumbnail(cols[0], product)
             cols[1].write(neon.clean(product.get("sku")) or "-")
             cols[2].write(neon.clean(product.get("product_name")) or "-")
             cols[3].write(neon.clean(product.get("product_group")) or "-")
@@ -648,9 +630,7 @@ def remove_manual_order_item(index: int) -> None:
 
 def render_manual_order_item_preview(container, item: dict) -> None:
     image_url = selected_product_image_preview_url(item)
-    if sheet_catalog.drive_id(image_url):
-        container.caption("ดูรูปในตัวเลือกสินค้า")
-    elif image_url:
+    if image_url:
         container.image(image_url, width=120)
 
 

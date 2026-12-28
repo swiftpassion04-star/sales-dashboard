@@ -96,40 +96,54 @@ class CatalogPostgresTest(unittest.TestCase):
             with connection() as conn:
                 conn.execute("""
                    create table public.crm_product_options (
-                     id bigserial primary key, sku text, product_name text not null,
-                     image_url text, is_active bool not null, archived_at timestamptz,
-                     updated_at timestamptz, product_group text not null, price integer,
-                     unique(sku,product_group,product_name));
+                     id bigserial primary key, sku text, product_group text not null, product_name text not null,
+                     sort_order integer, is_active bool not null, created_by text, updated_by text,
+                     created_at timestamptz default now(), updated_at timestamptz, archived_at timestamptz,
+                     image_url text, price integer, unique(sku,product_group,product_name));
                    insert into public.crm_product_options
-                    (sku,product_name,image_url,is_active,product_group,price)
-                    values ('SP001','Pink','old-image',true,'existing group',123);
-                   create table public.crm_data_imports (id bigint primary key, sku text, product_name text);
-                   insert into public.crm_data_imports values (9,'OLD-SKU','Historical raw');
+                    (sku,product_name,image_url,is_active,product_group,price) values
+                    ('SP001','Pink','old-image',true,'existing group',123),
+                    ('SP002','Old name','kept-image',true,'g',5),
+                    ('SP003','General',null,true,'g',6),
+                    ('SP004','Off',null,false,'g',7);
                 """)
-                migration = Path(__file__).resolve().parents[1] / "neon/migrations/202612160001_create_catalog_sheet_bindings.sql"
-                conn.execute(migration.read_text())
 
-            editor = {"role":"EDITOR"}
-            rows = [["SP001","Pink","","JST-Pink"], ["SP099","New","","JST-New"], ["SP001","Blue","",""]]
+            def row(sku, name, image=""):
+                return {"row": 2, "sku": sku, "product_name": name, "image_url": image}
+
+            editor = {"role": "EDITOR", "email": "editor@example.invalid"}
+            rows = [row("SP001", "Pink", "https://example.com/p.png"), row("SP001", "Blue"), row("SP002", "New name"),
+                    row("SP003", "General red"), row("SP003", "General blue"), row("SP004", "Off"),
+                    row("SP099", "It's new", "https://example.com/n.png")]
             with patch.object(neon_utils, "neon_connection", connection):
                 with self.assertRaises(PermissionError):
-                    sheet_catalog.preview(rows, {"role":"ADMIN"})
+                    sheet_catalog.preview(rows, {"role": "ADMIN"})
                 plan = sheet_catalog.preview(rows, editor)
-                self.assertEqual([r["action"] for r in plan], ["link","add","review"])
-                self.assertEqual(sheet_catalog.apply(rows, plan, editor), 2)
-
-                changed = [["SP002","Renamed","","JST-Pink"]]
-                before = sheet_catalog.preview(changed, editor)
-                with self.assertRaisesRegex(ValueError, "Catalog changed"):
-                    sheet_catalog.apply([["SP002","Changed source","","JST-Pink"]], before, editor)
+                self.assertEqual(sorted(p["action"] for p in plan),
+                                 ["add", "add", "picture", "rename", "skip", "variant", "variant"])
                 with connection() as conn:
                     conn.execute("update public.crm_product_options set image_url='intervening' where id=1")
-                with self.assertRaisesRegex(ValueError, "Catalog changed"):
-                    sheet_catalog.apply(changed, before, editor)
-                self.assertEqual(sheet_catalog.apply(changed,sheet_catalog.preview(changed,editor),editor), 1)
+                    before = conn.execute("select * from public.crm_product_options order by id").fetchall()
+                stale = [dict(p, ids=[]) for p in plan]
+                with self.assertRaises(sheet_catalog.SheetError):
+                    sheet_catalog.apply(rows, stale, editor)
+                with connection() as conn:
+                    self.assertEqual(conn.execute("select * from public.crm_product_options order by id").fetchall(), before)
+                self.assertEqual(sheet_catalog.apply(rows, sheet_catalog.preview(rows, editor), editor), 4)
+                self.assertEqual({p["action"] for p in sheet_catalog.preview(rows, editor)}, {"skip", "variant"})
 
             with connection() as conn:
-                self.assertEqual(conn.execute("select sku, product_name, image_url, product_group, price from public.crm_product_options where id=1").fetchone(),
-                                 dict(sku="SP002", product_name="Renamed", image_url="intervening", product_group="existing group", price=123))
-                self.assertEqual(conn.execute("select * from public.crm_data_imports").fetchall(),
-                                 [dict(id=9, sku="OLD-SKU", product_name="Historical raw")])
+                saved = conn.execute("""select sku, product_name, image_url, product_group, price, is_active
+                                        from public.crm_product_options order by sku, id""").fetchall()
+            self.assertEqual([tuple(r.values()) for r in saved], [
+                ("SP001", "Pink", "https://example.com/p.png", "existing group", 123, True),
+                ("SP001", "Blue", None, "existing group", None, True),
+                ("SP002", "New name", "kept-image", "g", 5, True),
+                ("SP003", "General", None, "g", 6, True),
+                ("SP004", "Off", None, "g", 7, False),
+                ("SP099", "It's new", "https://example.com/n.png", "ทั่วไป", None, True),
+            ])
+
+
+if __name__ == "__main__":
+    unittest.main()
